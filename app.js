@@ -7643,9 +7643,13 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   const DATA_IDF_CODES=['75','77','78','91','92','93','94','95'];
   const dataRuntime={connected:false,mode:'manual',sourceUrl:'',sourceTab:'OPERATIONS',zone123Status:null,operations:[],filtered:[],manualSnapshot:null,selection:[],selectionTitle:'',selectionSub:'',filters:{}};
 
-  function dataNorm(v){return String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,"'").replace(/\s+/g,' ').trim();}
+  // V29.28.1 : normalisation mémorisée (les mêmes en-têtes et valeurs reviennent des millions de fois : chargement 3 min → quelques secondes)
+  const dataNormCache=new Map();
+  function dataNorm(v){const k=typeof v==='string'?v:String(v??'');let r=dataNormCache.get(k);if(r!==undefined)return r;r=k.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’']/g,"'").replace(/\s+/g,' ').trim();if(dataNormCache.size>200000)dataNormCache.clear();dataNormCache.set(k,r);return r;}
   function dataNumber(v){let s=String(v??'').replace(/\s/g,'').replace(/[^0-9.,+-]/g,'');const c=s.lastIndexOf(','),d=s.lastIndexOf('.');if(c>=0&&d>=0)s=c>d?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'');else if(c>=0)s=(s.match(/,/g)||[]).length>1?s.replace(/,/g,''):s.replace(',','.');else if((s.match(/\./g)||[]).length>1)s=s.replace(/\./g,'');const n=Number(s);return Number.isFinite(n)?Math.max(0,n):0;} // V29.23.4 : « 1.234,5 », « 1,234.5 » et « 1 234,5 » lus correctement
-  function dataResolveHeader(headers,aliases){const hh=headers.map(dataNorm);for(const alias of aliases){const a=dataNorm(alias);let i=hh.findIndex(h=>h===a);if(i>=0)return i;i=hh.findIndex(h=>h.includes(a));if(i>=0)return i;}return -1;}
+  const dataResolveCache=new WeakMap();
+  function dataResolveHeader(headers,aliases){let byA=dataResolveCache.get(aliases);if(!byA){byA=new Map();dataResolveCache.set(aliases,byA);}const hk=headers.join('\u0001');if(byA.has(hk))return byA.get(hk);const idx=dataResolveHeaderRaw(headers,aliases);if(byA.size>50)byA.clear();byA.set(hk,idx);return idx;}
+  function dataResolveHeaderRaw(headers,aliases){const hh=headers.map(dataNorm);for(const alias of aliases){const a=dataNorm(alias);let i=hh.findIndex(h=>h===a);if(i>=0)return i;i=hh.findIndex(h=>h.includes(a));if(i>=0)return i;}return -1;}
   function dataDepartment(v){
     const raw=String(v??'').trim();
     if(!raw)return'';
@@ -7699,7 +7703,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     // V29.27 : contrats d'une même opération lus du plus récent au plus ancien (date de création du contrat, puis numéro) :
     // les valeurs de l'opération ne dépendent plus de l'ordre des lignes de la source (Observatoire, Excel, Google Sheet).
     const cDateHdr=dataExactHeader(headers,'Contrat: Date de création')||dataExactHeader(headers,'Date de création du contrat')||dataExactHeader(headers,'Date de création'), cNoHdr=dataExactHeader(headers,'Contrat: Numéro du contrat')||dataExactHeader(headers,'Numéro du contrat');
-    dataContractCols={status:dataExactHeader(headers,'Contrat: Statut')||dataExactHeader(headers,'Statut du contrat')||dataExactHeader(headers,'Statut'),number:cNoHdr};
+    dataContractCols={status:dataExactHeader(headers,'Contrat: Statut')||dataExactHeader(headers,'Statut du contrat')||dataExactHeader(headers,'Statut'),number:cNoHdr,code:fields.code||null};
     const stamp=v=>{ if(v instanceof Date)return v.getTime()/864e5; const t=String(v??'').trim(); let m; if(/^\d{5}(?:[.,]\d+)?$/.test(t))return Number(t.replace(',','.'))-25569; if((m=/^(\d{4})-(\d{2})-(\d{2})/.exec(t)))return Date.UTC(+m[1],m[2]-1,+m[3])/864e5; if((m=/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(t))){const y=+m[3]<100?2000+ +m[3]:+m[3];return Date.UTC(y,m[2]-1,+m[1])/864e5;} return -Infinity; };
     mapped.forEach((o,i)=>{const r=o.rawRows[0]||{};o._ord=[stamp(cDateHdr?r[cDateHdr]:''),String(cNoHdr?r[cNoHdr]??'':''),i];});
     mapped.sort((a,b)=>(b._ord[0]-a._ord[0])||(b._ord[1]>a._ord[1]?1:b._ord[1]<a._ord[1]?-1:0)||(a._ord[2]-b._ord[2]));
@@ -7707,7 +7711,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     mapped.forEach(o=>{const k=dataNorm(o.code)||dataNorm(o.name);delete o._ord;if(!grouped.has(k)){grouped.set(k,o);return;}const g=grouped.get(k);
       ['referential','rawStatus','year'].forEach(f=>{if(String(g[f]??'').trim()&&String(o[f]??'').trim()&&dataNorm(g[f])!==dataNorm(o[f]))(g._conflicts||(g._conflicts=new Set())).add(f);});
       g.rawRows.push(...o.rawRows);['name','department','postalCode','city','insee','socialZone','address','referential','moa','moaType','nature','heatingBefore','heatingAfter','heatingModeAfter','ecsBefore','ecsAfter','ecs','cooling','ventilation','structure','roofInsulation','wallInsulation','floorInsulation','windowMaterial','mentions','performance','profile','rawStatus'].forEach(key=>{if(!String(g[key]??'').trim()&&String(o[key]??'').trim())g[key]=o[key];});if(!g.year&&o.year)g.year=o.year;if(!g.certYear&&o.certYear)g.certYear=o.certYear;if(!g.createdYear&&o.createdYear)g.createdYear=o.createdYear;if(!g.dwellings&&o.dwellings)g.dwellings=o.dwellings;if(!g.buildings&&o.buildings)g.buildings=o.buildings;if(g.status==='notStarted'&&o.status!=='notStarted')g.status=o.status;g.sold=g.sold||o.sold;});
-    const out=[...grouped.values()];
+    const out=dataApplyOverrides([...grouped.values()]);
     // V29.28 : état contractuel de l'opération = statut de son contrat le plus récent (version préliminaire, annulé / abandonné, actif)
     out.forEach(o=>{const st=String(dataContractCols.status?o.rawRows?.[0]?.[dataContractCols.status]??'':'').trim();o.contractStatus=st;o.contractState=/pr[ée]liminaire/i.test(st)?'prelim':/annul|abandon/i.test(st)?'cancel':'active';});
     dataLastLoadStats={rows:rows.length,kept:mapped.length,dropped:rows.length-mapped.length,operations:out.length,multi:out.filter(o=>o.rawRows.length>1).length,
@@ -7715,10 +7719,11 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       contractStatus:dataContractStatus(out)};
     return out;
   }
-  let dataLastLoadStats=null, dataContractCols={status:null,number:null};
+  let dataLastLoadStats=null, dataContractCols={status:null,number:null,code:null};
   // contrats par statut (statut du contrat), dont lignes sans numéro de contrat : [[statut, contrats, sans numéro]]
-  function dataContractStatus(ops){const c=dataContractCols,m=new Map();for(const o of ops||[])for(const r of (o.rawRows||[])){const k=String(c.status?r?.[c.status]??'':'').trim()||'Statut non renseigné';const e=m.get(k)||[0,0];e[0]++;if(c.number&&!String(r?.[c.number]??'').trim())e[1]++;m.set(k,e);}return [...m].map(([k,[n,nn]])=>[k,n,nn]).sort((a,b)=>b[1]-a[1]);}
-  const dataStatusText=list=>list.map(([k,n,nn])=>`${k} ${frSmart(n)}${nn?` (dont ${frSmart(nn)} sans numéro de contrat)`:''}`).join(' · ');
+  // contrats par statut : [[statut, contrats, sans numéro de contrat, sans code d'opération]]
+  function dataContractStatus(ops){const c=dataContractCols,m=new Map();for(const o of ops||[])for(const r of (o.rawRows||[])){const k=String(c.status?r?.[c.status]??'':'').trim()||'Statut non renseigné';const e=m.get(k)||[0,0,0];e[0]++;if(c.number&&!String(r?.[c.number]??'').trim())e[1]++;if(c.code&&!String(r?.[c.code]??'').trim())e[2]++;m.set(k,e);}return [...m].map(([k,[n,nn,nc]])=>[k,n,nn,nc]).sort((a,b)=>b[1]-a[1]);}
+  const dataStatusText=list=>list.map(([k,n,nn,nc])=>{const d=[nn?`${frSmart(nn)} sans numéro de contrat`:'',nc?`${frSmart(nc)} sans code d’opération`:''].filter(Boolean).join(', ');return `${k} ${frSmart(n)}${d?` (dont ${d})`:''}`;}).join(' · ');
   // tableau collé depuis Excel / Google Sheets : tabulations, cellules entre guillemets (retours à la ligne internes) ; sinon CSV
   function dataParsePasted(text){const src=String(text||'').replace(/\r\n?/g,'\n');if(!/\t/.test(src.split('\n')[0]||''))return dataParseCSV(src);const rows=[];let row=[],cell='',q=false;for(let i=0;i<src.length;i++){const c=src[i];if(q){if(c==='"'&&src[i+1]==='"'){cell+='"';i++;}else if(c==='"')q=false;else cell+=c;continue;}if(c==='"'&&cell===''){q=true;continue;}if(c==='\t'){row.push(cell);cell='';continue;}if(c==='\n'){row.push(cell);if(row.some(x=>String(x).trim()))rows.push(row);row=[];cell='';continue;}cell+=c;}row.push(cell);if(row.some(x=>String(x).trim()))rows.push(row);if(rows.length<2)return[];const headers=rows[0].map(x=>String(x).trim());return rows.slice(1).map(r=>Object.fromEntries(headers.map((h,i)=>[h,String(r[i]??'').trim()])));}
   function dataSyncModeUI(){const mode=document.getElementById('dataMode')?.value,paste=mode==='paste';document.querySelectorAll('[data-source-url]').forEach(el=>{el.hidden=paste||mode==='demo';});document.querySelectorAll('[data-source-paste]').forEach(el=>{el.hidden=!paste;});}
@@ -7862,6 +7867,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     else if(type==='carbon'){const e=dataMeanFromRows(ops,DATA_FIELD_ALIASES.icEnergy),em=dataMeanFromRows(ops,DATA_FIELD_ALIASES.icEnergyMax),c=dataMeanFromRows(ops,DATA_FIELD_ALIASES.icConstruction),cm=dataMeanFromRows(ops,DATA_FIELD_ALIASES.icConstructionMax);if(e!==null)model.energyAvg=e;if(em!==null)model.energyMaxAvg=em;if(c!==null)model.constructionAvg=c;if(cm!==null)model.constructionMaxAvg=cm;}
     else if(type==='dpe'){const eb=dataMeanFromRows(ops,DATA_FIELD_ALIASES.cepBefore),ea=dataMeanFromRows(ops,DATA_FIELD_ALIASES.cepAfter),esb=dataDpeMeanScore(ops,DATA_FIELD_ALIASES.dpeEnergyBefore),esa=dataDpeMeanScore(ops,DATA_FIELD_ALIASES.dpeEnergyAfter),gsb=dataDpeMeanScore(ops,DATA_FIELD_ALIASES.dpeGesBefore),gsa=dataDpeMeanScore(ops,DATA_FIELD_ALIASES.dpeGesAfter);if(eb!==null)model.before.energy=eb;if(ea!==null)model.after.energy=ea;if(esb!==null)model.before.energyScore=esb;if(esa!==null)model.after.energyScore=esa;if(gsb!==null)model.before.gesScore=gsb;if(gsa!==null)model.after.gesScore=gsa;}
   }
+  const dataHasTagCache=new WeakMap();
+  function dataHasTag(o,kind){let c=dataHasTagCache.get(o);if(!c){c={};dataHasTagCache.set(o,c);}if(!(kind in c))c[kind]=dataAggregateTags([o],kind).length>0;return c[kind];}
   // V29.27 : couverture d'une slide — opérations du périmètre représentées / écartées faute de la donnée utilisée (jamais en silence)
   function dataCoverage(type,model,per=dataPerimeter(model)){const ops=per.ops,n=ops.length,has=(f)=>ops.filter(o=>String(o[f]??'').trim()).length;
     const mk=(used,what)=>{const miss=n-used;return {used,missing:miss,level:miss>0?'warn':'ok',short:miss>0?`${frSmart(miss)} non représentée${miss>1?'s':''}`:`${frSmart(n)} représentée${n>1?'s':''}`,detail:miss>0?`${frSmart(miss)} opération${miss>1?'s':''} du périmètre ${miss>1?'sont absentes':'est absente'} du graphique : ${what}. ${frSmart(used)} sur ${frSmart(n)} représentées.`:`Les ${frSmart(n)} opérations du périmètre sont représentées.`};};
@@ -7869,25 +7876,77 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if(type==='evolution'){const ex=model.statusExcluded,nEx=ex?(ex.prelim||0)+(ex.cancel||0):0;return mk(n-(Number(model.undated)||0)-nEx,[(Number(model.undated)||0)?`${frSmart(Number(model.undated))} sans année utilisable (année ${model.basisUsed==='created'?'de création':'de certification'})`:'',nEx?`${frSmart(ex.prelim||0)} en version préliminaire et ${frSmart(ex.cancel||0)} annulée(s) / abandonnée(s), exclues par le réglage « Statut des contrats »`:''].filter(Boolean).join(' ; '));}
     if(type==='map'){const un=Number(model.dataUnmappedCount)||0;return mk(n-un,'sans département reconnu');}
     if(type==='cityList'||type==='communeMap'){const m=Array.isArray(model.missing)?model.missing.length:Number(model.missing)||0;return mk(n-m,'sans commune reconnue');}
-    if(type==='mentionList'||type==='labels')return mk(ops.filter(o=>dataAggregateTags([o],'mention').length).length,'sans mention ni label renseigné');
-    if(type==='performanceList')return mk(ops.filter(o=>dataAggregateTags([o],'performance').length).length,'sans performance renseignée');
+    if(type==='mentionList'||type==='labels')return mk(ops.filter(o=>dataHasTag(o,'mention')).length,'sans mention ni label renseigné');
+    if(type==='performanceList')return mk(ops.filter(o=>dataHasTag(o,'performance')).length,'sans performance renseignée');
     if(type==='moaList')return mk(has('moa'),'sans maître d’ouvrage');
     if(type==='heatingMatrix')return mk(ops.filter(o=>String(o.heatingBefore??'').trim()&&String(o.heatingAfter??'').trim()).length,'sans chauffage avant et après travaux');
     if(type==='ecsMatrix')return mk(ops.filter(o=>String(o.ecsBefore??'').trim()&&String(o.ecsAfter??'').trim()).length,'sans ECS avant et après travaux');
     if(type==='equipments')return mk(ops.filter(o=>String(o.heatingModeAfter??o.heatingAfter??'').trim()).length,'sans mode de chauffage renseigné (les autres encarts ont leur propre taux)');
     if(type==='envelope')return mk(has('structure'),'sans mode constructif renseigné (les autres encarts ont leur propre taux)');
     return {used:n,missing:0,level:'ok',short:`${frSmart(n)} opération${n>1?'s':''}`,detail:`Slide calculée sur les ${frSmart(n)} opérations du périmètre.`};}
+  // V29.28.1 : compléments manuels — opérations sans la donnée utilisée par la slide, champ(s) à saisir, intégrés à la validation.
+  // Stockés dans le projet (state.dataOverrides[code] = {champ: valeur}), appliqués à chaque chargement ; la source n'est pas modifiée.
+  const FILL_FIELDS={
+    createdYear:{label:'Année de création',ph:'2024',ok:v=>/^(19|20)\d{2}$/.test(v),conv:Number},
+    certYear:{label:'Année de certification',ph:'2024',ok:v=>/^(19|20)\d{2}$/.test(v),conv:Number},
+    department:{label:'Département',ph:'59, 2A, 971',ok:v=>!!dataDepartment(v)&&DEPARTMENTS.some(d=>d.code===dataDepartment(v)),conv:v=>dataDepartment(v)},
+    city:{label:'Commune',ph:'Lille',ok:v=>v.length>1,conv:v=>v},
+    postalCode:{label:'Code postal',ph:'59000',ok:v=>/^\d{5}$/.test(v),conv:v=>v},
+    moa:{label:'Maître d’ouvrage',ph:'Nom',ok:v=>v.length>1,conv:v=>v},
+    mentions:{label:'Mentions / labels',ph:'BBCA ; BEE+',ok:v=>v.length>1,conv:v=>v},
+    performance:{label:'Performances',ph:'Cep -10 %',ok:v=>v.length>1,conv:v=>v},
+    heatingBefore:{label:'Chauffage avant',ph:'Gaz',ok:v=>v.length>1,conv:v=>v},heatingAfter:{label:'Chauffage après',ph:'PAC',ok:v=>v.length>1,conv:v=>v},
+    ecsBefore:{label:'ECS avant',ph:'Gaz',ok:v=>v.length>1,conv:v=>v},ecsAfter:{label:'ECS après',ph:'Thermodynamique',ok:v=>v.length>1,conv:v=>v},
+    heatingModeAfter:{label:'Mode de chauffage',ph:'Collectif',ok:v=>v.length>1,conv:v=>v},structure:{label:'Mode constructif',ph:'Béton',ok:v=>v.length>1,conv:v=>v}};
+  function dataFillDef(type,model){const blank=f=>o=>!String(o[f]??'').trim();
+    if(type==='evolution'){const basis=model?.basisUsed||dataEvolutionBasis(dataRuntime.operations,model?.yearBasis),f=basis==='certification'?'certYear':'createdYear';return {fields:[f],missing:ops=>ops.filter(o=>!dataEvolutionYear(o,basis))};}
+    if(type==='map')return {fields:['department'],missing:ops=>ops.filter(o=>{const c=dataDepartment(o.department);return !(c&&DEPARTMENTS.some(d=>d.code===c));})};
+    if(type==='cityList'||type==='communeMap')return {fields:['city','postalCode'],missing:ops=>ops.filter(o=>!dataCityKey(o))};
+    if(type==='moaList')return {fields:['moa'],missing:ops=>ops.filter(blank('moa'))};
+    if(type==='mentionList'||type==='labels')return {fields:['mentions'],missing:ops=>ops.filter(o=>!dataHasTag(o,'mention'))};
+    if(type==='performanceList')return {fields:['performance'],missing:ops=>ops.filter(o=>!dataHasTag(o,'performance'))};
+    if(type==='heatingMatrix')return {fields:['heatingBefore','heatingAfter'],missing:ops=>ops.filter(o=>blank('heatingBefore')(o)||blank('heatingAfter')(o))};
+    if(type==='ecsMatrix')return {fields:['ecsBefore','ecsAfter'],missing:ops=>ops.filter(o=>blank('ecsBefore')(o)||blank('ecsAfter')(o))};
+    if(type==='equipments')return {fields:['heatingModeAfter'],missing:ops=>ops.filter(o=>!String(o.heatingModeAfter??o.heatingAfter??'').trim())};
+    if(type==='envelope')return {fields:['structure'],missing:ops=>ops.filter(blank('structure'))};
+    return null;}
+  const dataOpKey=o=>dataNorm(o?.code)||dataNorm(o?.name);
+  function dataApplyOverrides(ops){const ov=state?.dataOverrides;if(!ov||!ops)return ops;for(const o of ops){const e=ov[dataOpKey(o)];if(!e)continue;for(const [f,v] of Object.entries(e)){const d=FILL_FIELDS[f];if(!d||v===''||v==null)continue;o[f]=d.conv(String(v));if(f==='createdYear'&&!o.year)o.year=o[f];(o._manual||(o._manual=new Set())).add(f);}dataHasTagCache.delete(o);}return ops;}
+  let fillUi={page:0,q:''};
+  function dataOpenFill(){const t=tabType(activeTab),m=state[t],def=dataFillDef(t,m);if(!def)return;const per=dataPerimeter(m),all=def.missing(per.ops);
+    let box=document.getElementById('fillModal');if(!box){box=document.createElement('div');box.id='fillModal';box.className='perim-modal';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','Compléter les données');document.body.appendChild(box);
+      box.addEventListener('click',e=>{if(e.target===box||e.target.closest('[data-fill-close]'))box.hidden=true;else if(e.target.closest('[data-fill-page]')){fillUi.page=Number(e.target.closest('[data-fill-page]').dataset.fillPage);dataOpenFill();}else if(e.target.closest('[data-fill-save]'))dataSaveFill();else if(e.target.closest('[data-fill-csv]'))dataExportOverrides();});
+      box.addEventListener('input',e=>{if(e.target.matches('[data-fill-q]')){fillUi.q=e.target.value;fillUi.page=0;clearTimeout(box._t);box._t=setTimeout(()=>{dataOpenFill();const q=box.querySelector('[data-fill-q]');q.focus();q.setSelectionRange(q.value.length,q.value.length);},250);}});
+      document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden)box.hidden=true;});}
+    const q=dataNorm(fillUi.q),list=q?all.filter(o=>dataNorm([o.code,o.name,o.moa,o.referential,o.city].join(' ')).includes(q)):all,PP=100,pages=Math.max(1,Math.ceil(list.length/PP)),pg=Math.min(fillUi.page,pages-1),rows=list.slice(pg*PP,pg*PP+PP);
+    const cell=(o,f)=>{const d=FILL_FIELDS[f],cur=state.dataOverrides?.[dataOpKey(o)]?.[f]??'';return `<td><input type="text" data-fill-code="${esc(dataOpKey(o))}" data-fill-field="${f}" value="${esc(cur)}" placeholder="${esc(d.ph)}" aria-label="${esc(d.label)} — ${esc(o.code||o.name)}"></td>`;};
+    box.innerHTML=`<section class="perim-card fill-card"><header><div><h2>Compléter les données de la slide</h2><p>${frSmart(all.length)} opération${all.length>1?'s':''} du périmètre sans ${def.fields.map(f=>FILL_FIELDS[f].label.toLowerCase()).join(' ni ')}. Saisis la donnée puis « Valider » : elle est intégrée et la slide recalculée. La source (Observatoire, Excel) n’est pas modifiée ; l’export CSV permet de la corriger.</p></div><button type="button" class="data-close" data-fill-close="1" aria-label="Fermer">×</button></header>
+      <div class="fill-bar"><input type="search" data-fill-q="1" value="${esc(fillUi.q)}" placeholder="Rechercher (code, nom, MOA, référentiel, ville)" aria-label="Rechercher une opération"><span>${frSmart(list.length)} affichée${list.length>1?'s':''}${pages>1?` · page ${pg+1} / ${pages}`:''}</span>${pages>1?`<button type="button" class="btn btn-small btn-secondary" data-fill-page="${Math.max(0,pg-1)}" ${pg?'':'disabled'}>‹</button><button type="button" class="btn btn-small btn-secondary" data-fill-page="${Math.min(pages-1,pg+1)}" ${pg<pages-1?'':'disabled'}>›</button>`:''}</div>
+      <table class="perim-table fill-table"><thead><tr><th>Code</th><th>Opération</th><th>Maître d’ouvrage</th><th>Référentiel</th><th>Statut du contrat</th>${def.fields.map(f=>`<th>${esc(FILL_FIELDS[f].label)}</th>`).join('')}</tr></thead><tbody>${rows.map(o=>`<tr><td><code>${esc(o.code||'—')}</code></td><td>${esc(o.name||'')}</td><td>${esc(o.moa||'')}</td><td>${esc(o.referential||'')}</td><td>${esc(o.contractStatus||'')}</td>${def.fields.map(f=>cell(o,f)).join('')}</tr>`).join('')||'<tr><td colspan="9">Aucune opération.</td></tr>'}</tbody></table>
+      <div class="fill-actions"><p class="help" data-fill-status role="status"></p><button type="button" class="btn btn-secondary btn-small" data-fill-csv="1">Exporter les compléments (CSV)</button><button type="button" class="btn btn-primary" data-fill-save="1">Valider et intégrer</button></div></section>`;
+    box.hidden=false;}
+  function dataSaveFill(){const box=document.getElementById('fillModal'),bad=[];let n=0;state.dataOverrides=state.dataOverrides||{};
+    box.querySelectorAll('[data-fill-field]').forEach(inp=>{const code=inp.dataset.fillCode,f=inp.dataset.fillField,v=inp.value.trim(),d=FILL_FIELDS[f];inp.classList.remove('is-bad');
+      if(!v){if(state.dataOverrides[code]?.[f]!=null){delete state.dataOverrides[code][f];if(!Object.keys(state.dataOverrides[code]).length)delete state.dataOverrides[code];}return;}
+      if(!d.ok(v)){inp.classList.add('is-bad');bad.push(v);return;}(state.dataOverrides[code]||(state.dataOverrides[code]={}))[f]=v;n++;});
+    const st=box.querySelector('[data-fill-status]');if(bad.length){if(st)st.textContent=`${bad.length} saisie(s) non valide(s), en rouge (ex. année sur 4 chiffres, département 59 / 2A / 971, code postal sur 5 chiffres).`;return;}
+    dataApplyOverrides(dataRuntime.operations);dataPerimeterCache.clear();dataSyncViews();saveTabData(activeTab);saveState();renderControls();renderSlide();dataRenderSlideFilterToolbar();
+    box.hidden=true;toast(`${n} donnée${n>1?'s':''} intégrée${n>1?'s':''} : la slide est recalculée.`);}
+  function dataExportOverrides(){const ov=state.dataOverrides||{},q=v=>`"${String(v??'').replace(/"/g,'""')}"`,byKey=new Map(dataRuntime.operations.map(o=>[dataOpKey(o),o])),lines=[['Code opération','Nom','Champ','Valeur saisie'].map(q).join(';')];
+    for(const [k,e] of Object.entries(ov))for(const [f,v] of Object.entries(e))lines.push([byKey.get(k)?.code||k,byKey.get(k)?.name||'',FILL_FIELDS[f]?.label||f,v].map(q).join(';'));
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='Obslide - compléments manuels.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);}
+  document.addEventListener('click',e=>{if(e.target.closest?.('[data-fill-open]')){e.preventDefault();fillUi={page:0,q:''};dataOpenFill();}});
   // V29.27 : bandeau explicite sous les filtres — ce que la slide prend en compte et ce qu'elle laisse de côté
-  function dataSlideScopeStrip(type,model,per,cov){const isF=focused.supported(type),noNum=per.byStatus.reduce((s,x)=>s+x[2],0);
+  function dataSlideScopeStrip(type,model,per,cov){const isF=focused.supported(type),noNum=per.byStatus.reduce((s,x)=>s+x[2],0),noCode=per.byStatus.reduce((s,x)=>s+(x[3]||0),0),manual=per.ops.filter(o=>o._manual).length,fill=dataFillDef(type,model);
     const unit=isF?`Unité comptée : <b>contrats</b> (${frSmart(per.contracts)} contrats des ${frSmart(per.n)} opérations)`:`Unité comptée : <b>opérations</b>`;
     const excl=[];if(!dataScopeAll&&dataLaunchScope?._codeSet?.size){const out=dataRuntime.operations.length-dataApplyLaunchScope(dataRuntime.operations).length;if(out>0)excl.push(`${frSmart(out)} opération${out>1?'s':''} hors périmètre Observatoire (case « Limiter au périmètre Observatoire »)`);}
     const fOut=dataApplyLaunchScope(dataRuntime.operations).length-per.n;if(fOut>0)excl.push(`${frSmart(fOut)} écartée${fOut>1?'s':''} par les filtres de la slide`);
     if(cov.missing>0)excl.push(cov.detail.replace(/ \d[\d\s\u202f]* sur [\d\s\u202f]+ représentées\.$/,''));
     return `<div class="slide-scope-strip" data-slide-scope="1">
       <div><span class="k">Périmètre</span><b>${frSmart(per.n)}</b> opération${per.n>1?'s':''} · <b>${frSmart(per.contracts)}</b> contrats <em class="perim-fp">#${per.fp}</em></div>
-      <div><span class="k">Contrats par statut</span>${esc(dataStatusText(per.byStatus))||'—'}${noNum?` <strong class="warn">⚠ ${frSmart(noNum)} ligne${noNum>1?'s':''} sans numéro de contrat</strong>`:''}</div>
-      <div><span class="k">Pris en compte</span><span class="is-ok">✓ ${frSmart(cov.used)} opération${cov.used>1?'s':''}</span> · ${unit}</div>
-      <div><span class="k">Non pris en compte</span>${excl.length?`<span class="is-warn">⚠ ${excl.map(esc).join(' ; ')}</span>`:'<span class="is-ok">aucune opération du périmètre n’est laissée de côté</span>'} <button type="button" class="link" data-perimeter-open="1">Contrôle de toutes les slides</button></div></div>`;}
+      <div><span class="k">Contrats par statut</span>${esc(dataStatusText(per.byStatus))||'—'}${noNum?` <strong class="warn">⚠ ${frSmart(noNum)} ligne${noNum>1?'s':''} sans numéro de contrat</strong>`:''}${noCode?` <strong class="warn">⚠ ${frSmart(noCode)} ligne${noCode>1?'s':''} sans code d’opération (chacune comptée comme une opération)</strong>`:''}</div>
+      <div><span class="k">Pris en compte</span><span class="is-ok">✓ ${frSmart(cov.used)} opération${cov.used>1?'s':''}</span> · ${unit}${manual?` · <span class="is-manual">✎ ${frSmart(manual)} complétée${manual>1?'s':''} à la main</span>`:''}</div>
+      <div><span class="k">Non pris en compte</span>${excl.length?`<span class="is-warn">⚠ ${excl.map(esc).join(' ; ')}</span>`:'<span class="is-ok">aucune opération du périmètre n’est laissée de côté</span>'}${fill&&fill.missing(per.ops).length?` <button type="button" class="btn btn-small btn-primary fill-open" data-fill-open="1">Compléter ${frSmart(fill.missing(per.ops).length)} opération${fill.missing(per.ops).length>1?'s':''}</button>`:''} <button type="button" class="link" data-perimeter-open="1">Contrôle de toutes les slides</button></div></div>`;}
   // contrôle de toutes les slides connectées : mêmes filtres ⇒ même empreinte ; écarts et pertes signalés
   function dataPerimeterAudit(){const tabs=(state.presentation.order||[]).filter(t=>!isBlankTab(t)&&DATA_CONNECTED_TYPES.includes(tabType(t)));
     const rows=tabs.map(t=>{const type=tabType(t),model=t===activeTab?state[type]:(state.presentation.instanceData?.[t]||state[type]);if(!model)return null;const per=dataPerimeter(model),cov=dataCoverage(type,model,per);return {tab:t,label:tabLabel(t),type,filters:dataFilterSummary(dataSlideFilter(model)),filterKey:per.filterKey,n:per.n,fp:per.fp,contracts:per.contracts,cov};}).filter(Boolean);
