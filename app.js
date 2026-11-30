@@ -1424,12 +1424,12 @@ const MAP_GEOJSON_URLS = [
       state.bilanWorkbook = bilan.pasteSheet(state.bilanWorkbook, sheet, raw);
       const wasOff = m.bilan.enabled === false;
       if (wasOff) m.bilan.enabled = true;
-      const before = JSON.stringify(m.bilan), note = bilan.alignToSheet(type, m.bilan, sheet), changedSettings = before !== JSON.stringify(m.bilan);
+      const before = JSON.stringify(m.bilan), note = bilan.alignToSheet(type, m.bilan, sheet, state.bilanWorkbook), changedSettings = before !== JSON.stringify(m.bilan);
       saveState(); renderSlide();
       const n = state.bilanWorkbook.sheets[sheet].rows.length;
       if (wasOff || changedSettings || !live) renderControls();
       if (sheet !== chosen) { m.bilan.pasteSheet = sheet; if (!changedSettings) renderControls(); }
-      const msg = `${sheet !== chosen ? `En-têtes de « ${sheet} » reconnus (le menu indiquait « ${chosen} »). ` : ''}Onglet « ${sheet} » collé : ${n} ligne(s) lue(s).${note ? ' ' + note : ''}`;
+      const msg = `${sheet !== chosen ? (bilan.isAnnualPaste(raw) ? `Série annuelle reconnue (années en 1re colonne), rangée dans « ${sheet} », l’onglet lu par le graphique. ` : `En-têtes de « ${sheet} » reconnus (le menu indiquait « ${chosen} »). `) : ''}Onglet « ${sheet} » collé : ${n} ligne(s) lue(s).${note ? ' ' + note : ''}`;
       const st = controls.querySelector('[data-bilan-paste-status]');
       if (st) st.textContent = msg;
       if (!live || changedSettings || sheet !== chosen) toast(msg);

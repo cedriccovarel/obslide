@@ -128,10 +128,23 @@
     return /^-?\d+(?:[.,]\d+)?$/.test(v) ? v.replace(',', '.') : text(value);
   }
   // collage d'un onglet du bilan copié depuis Excel : remplace cet onglet, les autres onglets du bilan affiché sont conservés
+  const ANNUAL = ['Décisions annuelles', 'Créations annuelles', 'Parts annuelles'];
+  const isYear = v => /^(19|20)\d{2}$/.test(text(v));
+  // tableau dont la 1re colonne est faite d'années (en-têtes quelconques, ex. « Indicateur ⇥ Valeur » / « 2014 ⇥ 2 »)
+  function looksAnnual(grid) { const body = grid.filter(r => text(r[0])); const yrs = body.filter(r => isYear(r[0])); return yrs.length >= 2 && yrs.length >= body.length - 1; }
+  // série annuelle collée → colonnes de l'onglet annuel : colonnes nommées comme une famille (BEE+, BBCA…) à leur place, valeur sans nom = Contrats
+  function toAnnual(grid, expected) {
+    const head = isYear(grid[0][0]) ? null : grid[0], body = (head ? grid.slice(1) : grid).filter(r => isYear(r[0]) || /^N\.?R\.?$/i.test(text(r[0])));
+    const norm = v => text(v).toLowerCase().replace(/\s+/g, '');
+    const map = (head || body[0]).slice(1).map((name, i) => { const j = head ? expected.findIndex((e, k) => k > 0 && norm(e) === norm(name)) : -1; return j > 0 ? j : (i === 0 ? 1 : -1); });
+    if (!map.some(j => j > 0)) throw new Error('Colonnes non reconnues : la 2e colonne est lue comme le nombre de contrats, les autres doivent porter le nom d’une famille (BEE+, BBCA, Biosourcé…).');
+    return [[...expected], ...body.map(r => { const out = Array(expected.length).fill(''); out[0] = text(r[0]); map.forEach((j, i) => { if (j > 0) out[j] = r[i + 1] ?? ''; }); return out; })];
+  }
   function pasteSheet(book, name, raw) {
     const def = SHEETS.find(s => s[0] === name);
     if (!def) throw new Error(`Onglet inconnu : « ${name} ».`);
-    const grid = tsv(raw).map(row => row.map(pastedCell));
+    let grid = tsv(raw).map(row => row.map(pastedCell));
+    if (ANNUAL.includes(name) && grid.length && !def[1].every((v, col) => text(grid[0][col]) === v) && looksAnnual(grid)) grid = toAnnual(grid, def[1]);
     if (!grid.length) throw new Error('Colle d’abord le tableau copié depuis Excel.');
     const expected = def[1], first = grid[0] || [];
     const hasHeader = expected.every((value, col) => text(first[col]) === value);
@@ -160,7 +173,11 @@
     return SHEETS_FOR[type] || [];
   }
   // après un collage : aligne les réglages du graphique sur l'onglet collé, ou explique pourquoi il n'est pas lu
-  function alignToSheet(type, b, sheet) {
+  function alignToSheet(type, b, sheet, book) {
+    if (type === 'certEvolution' && ['Décisions annuelles', 'Créations annuelles'].includes(sheet) && b.series !== 'contracts') {
+      const rows = book?.sheets?.[sheet]?.rows || [];
+      if (rows.length && rows.every(r => r.slice(2).every(v => v == null || v === ''))) { b.series = 'contracts'; const more = alignToSheet(type, b, sheet, null); return ['Séries passées en « Volume de contrats » (une seule valeur par année).', more].filter(Boolean).join(' '); }
+    }
     if (type === 'certEvolution') {
       if (sheet === 'Créations annuelles' && b.basis === 'decision') { b.basis = 'creation'; if (b.series === 'detail') b.series = 'labels'; return 'Axe temporel passé en « année de création » pour afficher ce tableau.'; }
       if (sheet === 'Décisions annuelles' && b.basis !== 'decision') { b.basis = 'decision'; return 'Axe temporel passé en « année de décision » pour afficher ce tableau.'; }
@@ -175,7 +192,13 @@
   const sheetOfHeader = row => sheetsOfHeader(row)[0] || null;
   // onglet de destination d'un collage : reconnu d'après les en-têtes collés (parmi les onglets de même en-tête, celui lu par le graphique), sinon l'onglet choisi
   function targetSheet(type, c, chosen, raw) {
-    const first = tsv(raw)[0], cands = first ? sheetsOfHeader(first.map(pastedCell)) : [];
+    const grid = tsv(raw).map(r => r.map(pastedCell));
+    // une 1re colonne d'années = série annuelle, quels que soient les en-têtes : onglet annuel lu par le graphique
+    if (grid.length && looksAnnual(grid) && !FAMILIES.some(f => sheetsOfHeader(grid[0]).includes(f))) {
+      if (ANNUAL.includes(chosen)) return chosen;
+      return readSheets(type, c).find(n => ANNUAL.includes(n)) || (c.basis === 'decision' ? 'Décisions annuelles' : 'Créations annuelles');
+    }
+    const first = grid[0], cands = first ? sheetsOfHeader(first) : [];
     if (!cands.length || cands.includes(chosen)) return chosen;
     const read = readSheets(type, c), mine = SHEETS_FOR[type] || [];
     return cands.find(n => read.includes(n)) || cands.find(n => mine.includes(n)) || cands[0];
@@ -989,5 +1012,5 @@
       ${note?.trim() ? `<p class="bilan-note">${h.esc(note)}</p>` : ''}</div>`;
   }
 
-  window.OBSBilan = { TEMPLATES, TYPES, DECK, ANNUL, defaults, usesWorkbook, importWorkbook, controls, html, parseAnnul, pasteSheet, SHEETS_FOR, readSheets, alignToSheet, targetSheet };
+  window.OBSBilan = { TEMPLATES, TYPES, DECK, ANNUL, defaults, usesWorkbook, importWorkbook, controls, html, parseAnnul, pasteSheet, SHEETS_FOR, readSheets, alignToSheet, targetSheet, isAnnualPaste: raw => { const g = tsv(raw).map(r => r.map(pastedCell)); return g.length > 0 && looksAnnual(g); } };
 })();
