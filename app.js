@@ -7572,7 +7572,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     let others=[];
     try{ if(Array.isArray(d.otherOperationRows)&&d.otherOperationRows.length) others=dataRowsToOperations(d.otherOperationRows); }
     catch(err){console.error('Obslide : contrats hors périmètre de l’Observatoire',err);problems.push(`contrats hors périmètre illisibles (${err.message||err})`);}
-    dataRuntime.otherReceived=Array.isArray(d.otherOperationRows)||!!d.othersAvailable; dataRuntime.othersLoaded=Array.isArray(d.otherOperationRows); dataRuntime.otherCount=others.length;
+    dataRuntime.otherReceived=Array.isArray(d.otherOperationRows)||!!d.othersAvailable; dataRuntime.othersLoaded=Array.isArray(d.otherOperationRows); dataRuntime.otherCount=others.length; dataRuntime.sourceStats=d.sourceStats&&typeof d.sourceStats==='object'?d.sourceStats:null;
     if(ops.length){
       try{
         dataSnapshotManual();
@@ -7940,10 +7940,15 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     for(const [k,e] of Object.entries(ov))for(const [f,v] of Object.entries(e))lines.push([byKey.get(k)?.code||k,byKey.get(k)?.name||'',FILL_FIELDS[f]?.label||f,v].map(q).join(';'));
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='Obslide - compléments manuels.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);}
   document.addEventListener('click',e=>{if(e.target.closest?.('[data-fill-open]')){e.preventDefault();fillUi={page:0,q:''};dataOpenFill();}});
+  // V29.28.3 : opérations de la base de l'Observatoire non reçues par Obslide (comparaison au décompte transmis avec les données)
+  function dataSourceGap(){const st=dataRuntime.mode==='observatoire'?dataRuntime.sourceStats:null;if(!st||!(st.operations>0))return null;
+    const all=dataScopeAll&&dataRuntime.othersLoaded, expected=all?st.operations:Number(st.inScope)||0, received=all?dataRuntime.operations.length:dataApplyLaunchScope(dataRuntime.operations).length;
+    return {expected,received,missing:Math.max(0,expected-received),all,base:st.operations,rows:st.rows};}
   // V29.27 : bandeau explicite sous les filtres — ce que la slide prend en compte et ce qu'elle laisse de côté
   function dataSlideScopeStrip(type,model,per,cov){const isF=focused.supported(type),noNum=per.byStatus.reduce((s,x)=>s+x[2],0),noCode=per.byStatus.reduce((s,x)=>s+(x[3]||0),0),manual=per.ops.filter(o=>o._manual).length,fill=dataFillDef(type,model);
     const unit=isF?`Unité comptée : <b>lignes source</b> (${frSmart(per.rows)} lignes — ${frSmart(per.contracts)} contrats et ${frSmart(per.rows-per.contracts)} lignes bâtiment — des ${frSmart(per.n)} opérations)`:`Unité comptée : <b>opérations</b>`;
     const excl=[];if(!dataScopeAll&&dataLaunchScope?._codeSet?.size){const out=dataRuntime.operations.length-dataApplyLaunchScope(dataRuntime.operations).length;if(out>0)excl.push(`${frSmart(out)} opération${out>1?'s':''} hors périmètre Observatoire (case « Limiter au périmètre Observatoire »)`);}
+    const gap=dataSourceGap();if(gap?.missing)excl.unshift(`${frSmart(gap.missing)} opération${gap.missing>1?'s':''} de l’Observatoire non reçue${gap.missing>1?'s':''} (${frSmart(gap.received)} reçues sur ${frSmart(gap.expected)}${gap.all?' dans toute sa base':' dans son périmètre'})`);
     const fOut=dataApplyLaunchScope(dataRuntime.operations).length-per.n;if(fOut>0)excl.push(`${frSmart(fOut)} écartée${fOut>1?'s':''} par les filtres de la slide`);
     if(cov.missing>0)excl.push(cov.detail.replace(/ \d[\d\s\u202f]* sur [\d\s\u202f]+ représentées\.$/,''));
     return `<div class="slide-scope-strip" data-slide-scope="1">
@@ -7967,6 +7972,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       ['Contrats et lignes bâtiment',L?`${frSmart(L.contracts)} contrats distincts · ${frSmart(L.buildingRows)} lignes bâtiment`:'—','ok',L?`lignes bâtiment = même n° de contrat répété (une ligne par bâtiment)${L.recollRows?` ou ajoutées par TotalRecoll (${frSmart(L.recollRows)})`:''} : comptées une seule fois comme contrat, leurs données techniques restent utilisées`:''],
       ['Opérations après regroupement',frSmart(a.total),'ok',L?`${frSmart(L.multi)} opération(s) à plusieurs contrats, lus du plus récent au plus ancien${L.contractDate?'':' (date de création du contrat absente : ordre par numéro)'}`:''],
       ['Contrats contradictoires dans une opération',conf.length?conf.map(([f,n])=>`${frSmart(n)} ${names[f]}`).join(' · '):'aucun',conf.length?'warn':'ok',conf.length?'valeur retenue = celle du contrat le plus récent ; vérifier la source':''],
+      ...(()=>{const g=dataSourceGap();return g?[['Base de l’Observatoire',`${frSmart(g.base)} opérations · ${frSmart(g.rows)} lignes`,g.missing?'bad':'ok',g.missing?`${frSmart(g.missing)} opération(s) non reçue(s) par Obslide : ${frSmart(g.received)} reçues sur ${frSmart(g.expected)} attendues (${g.all?'toute la base, case « Limiter au périmètre » décochée':'périmètre de l’Observatoire'})`:`toutes reçues (${frSmart(g.received)} sur ${frSmart(g.expected)} ${g.all?'dans toute la base':'dans le périmètre'})`]]:[];})(),
       ['Périmètre Observatoire',a.scopeAll?'tous les contrats':a.launchSize?`${frSmart(a.inScope)} opérations`:'non transmis',a.launchAbsent?'bad':'ok',a.launchAbsent?`${frSmart(a.launchAbsent)} code(s) du périmètre de l’Observatoire absent(s) des données reçues`:(a.launchSize?'tous les codes du périmètre sont présents':'')],
       ['Contrats par statut',L?.contractStatus?.length?dataStatusText(L.contractStatus):'—',L&&!L.contractStatus?.some(([k])=>/annul|abandon|pr[ée]liminaire/i.test(k))?'warn':'ok',L&&!L.contractStatus?.some(([k])=>/annul|abandon|pr[ée]liminaire/i.test(k))?(a.scopeAll?'aucun contrat annulé, abandonné ou en version préliminaire dans les données reçues':'aucun contrat annulé, abandonné ou en version préliminaire reçu : décoche « Limiter au périmètre Observatoire » pour les obtenir'):'tous les contrats de chaque opération sont lus (pas seulement le premier)'],
       ['Slides aux mêmes filtres',`${a.groups} combinaison(s) pour ${a.rows.length} slide(s)`,a.mismatch.length?'bad':'ok',a.mismatch.length?`${a.mismatch.length} combinaison(s) avec des périmètres différents`:'même combinaison ⇒ même périmètre (empreinte identique)']];
