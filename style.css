@@ -2123,3 +2123,10 @@ body.presentation-mode .global-filter-strip{display:none!important}
 .slide-scope-strip .fill-open{margin-left:8px}
 .evolution-legend.evolution-legend-grid.evolution-legend-inline{display:flex!important;flex-wrap:wrap!important;gap:6px 18px!important;grid-template-columns:none!important}
 .evolution-legend.evolution-legend-inline .evo-legend-sep{height:14px;align-self:center}
+/* V29.32 : dupliquer une slide juste après (sous la croix, visible au survol et sur l'onglet actif) */
+.tab-dup{position:absolute;bottom:2px;right:5px;width:20px;height:18px;border:0;border-radius:6px;background:transparent;color:#78908c;font-size:12px;line-height:18px;display:grid;place-items:center;cursor:pointer;padding:0;opacity:0;transition:opacity .12s}
+.tab:hover .tab-dup,.tab.active .tab-dup,.tab-dup:focus-visible{opacity:1}
+.tab:hover .tab-dup{background:#e8f0ed;color:#284d49}
+.tab.active .tab-dup{color:rgba(255,255,255,.78)}
+.tab.active .tab-dup:hover{background:rgba(255,255,255,.16);color:#fff}
+body.presentation-mode .tab-dup{display:none!important}

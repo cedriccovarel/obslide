@@ -56,3 +56,7 @@ En « Année de création », réglage « Statut des contrats créés » : Tous 
 - « Années affichées » : regrouper les années antérieures à une année choisie (colonne « Avant 2020 », effectifs et statuts additionnés) ; cases à cocher par année (state.evolution.hiddenYears, attribut data-evolution-show-year — data-evolution-year était déjà pris par l'éditeur du tableau). Total, statuts, graphique et export suivent ; bandeau « (années sélectionnées) ».
 - « Référentiel affiché » : un référentiel seul (state.evolution.solo, conservé au recalcul des données) ou tous.
 - Excel TotalRecoll, regroupement avant 2020 et 2026 masquée : 5 387 opérations, 68 chiffres dans les barres ; export PNG vérifié.
+
+## V29.32.0 — dupliquer une slide juste après
+- Bouton ⧉ sous la croix de chaque onglet (visible au survol et sur l'onglet actif, masqué en présentation) : copie insérée juste après l'originale (avant : « Ajouter slide » ajoutait en fin), nom « … (copie) », réglages / textes / filtres / taille de texte copiés ; slide vide copiée aussi. duplicateTab(tabId).
+- Test (ob/dup.mjs) : titre modifié sur « 1. Évolution des opérations » → copie en position 2 avec le même titre, originale inchangée, ordre conservé après rechargement.

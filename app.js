@@ -938,6 +938,7 @@ const MAP_GEOJSON_URLS = [
     tabsNav.innerHTML = order.map((tabId, index) => `
       <div class="tab ${tabId === activeTab ? 'active' : ''}" data-tab="${esc(tabId)}" draggable="true" role="button" tabindex="0" aria-label="${esc(tabLabel(tabId))}">
         <span class="tab-label">${esc(renumberedTabTitle(tabId, index))}</span>
+        <button class="tab-dup" type="button" data-dup-tab="${esc(tabId)}" title="Dupliquer cette slide juste après" aria-label="Dupliquer ${esc(tabLabel(tabId))}">⧉</button>
         <button class="tab-close" type="button" data-close-tab="${esc(tabId)}" title="Supprimer cette slide" aria-label="Supprimer ${esc(tabLabel(tabId))}">×</button>
       </div>`).join('');
     refreshTabsArray();
@@ -974,6 +975,34 @@ const MAP_GEOJSON_URLS = [
     renderTabsNav();
     renderControls();
     renderSlide();
+  }
+  // V29.32 : duplication d'une slide, insérée juste après l'originale (réglages, textes, filtres et nom de l'onglet copiés)
+  function duplicateTab(tabId) {
+    const order = state.presentation.order || [], idx = order.indexOf(tabId);
+    if (idx < 0) return;
+    saveTabData(activeTab);
+    const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    let newId;
+    if (isBlankTab(tabId)) {
+      newId = `blank-${suffix}`;
+      state.presentation.blanks[newId] = clone(state.presentation.blanks[tabId] || {});
+    } else {
+      const type = tabType(tabId);
+      if (!type || !defaults[type]) return;
+      newId = `${type}-copy-${suffix}`;
+      state.presentation.instances ||= {};
+      state.presentation.instances[newId] = type;
+      ensureInstanceData();
+      state.presentation.instanceData[newId] = clone(state.presentation.instanceData[tabId] || defaults[type]);
+    }
+    if (isBlankTab(newId)) state.presentation.blanks[newId].name = `${tabLabel(tabId)} (copie)`;
+    else { state.presentation.tabNames ||= {}; state.presentation.tabNames[newId] = `${tabLabel(tabId)} (copie)`; }
+    if (state.presentation.textScaleByTab?.[tabId] != null) state.presentation.textScaleByTab[newId] = clone(state.presentation.textScaleByTab[tabId]);
+    order.splice(idx + 1, 0, newId);
+    saveState();
+    renderTabsNav();
+    activateTab(newId, { scroll: false });
+    toast(`Slide dupliquée juste après « ${tabLabel(tabId)} ».`);
   }
   function appendSlide(template) {
     const { type, key, settings, label } = template;
@@ -1093,11 +1122,11 @@ const MAP_GEOJSON_URLS = [
   function bindTabInteractions() {
     tabs.forEach(tab => {
       tab.addEventListener('click', event => {
-        if (event.target.closest('.tab-close')) return;
+        if (event.target.closest('.tab-close, .tab-dup')) return;
         activateTab(tab.dataset.tab);
       });
       tab.addEventListener('keydown', event => {
-        if ((event.key === 'Enter' || event.key === ' ') && !event.target.closest('.tab-close')) { event.preventDefault(); activateTab(tab.dataset.tab); }
+        if ((event.key === 'Enter' || event.key === ' ') && !event.target.closest('.tab-close, .tab-dup')) { event.preventDefault(); activateTab(tab.dataset.tab); }
       });
       tab.addEventListener('dragstart', event => {
         event.dataTransfer.setData('text/plain', tab.dataset.tab);
@@ -1120,6 +1149,7 @@ const MAP_GEOJSON_URLS = [
       });
     });
     tabsNav.querySelectorAll('.tab-close').forEach(btn => btn.addEventListener('click', event => { event.stopPropagation(); removeTab(btn.dataset.closeTab); }));
+    tabsNav.querySelectorAll('.tab-dup').forEach(btn => btn.addEventListener('click', event => { event.stopPropagation(); duplicateTab(btn.dataset.dupTab); }));
   }
 
   function loadState() {
