@@ -1623,7 +1623,7 @@ Paris\t7">${esc(state.map.paste || '')}</textarea></div>
 
   function evolutionRowsSorted() {
     return [...(state.evolution?.rows || [])]
-      .map(row => ({ year: String(row.year ?? '').trim(), ln: num(row.ln), lr: num(row.lr), tn: num(row.tn), tr: num(row.tr), te: num(row.te) }))
+      .map(row => ({ year: String(row.year ?? '').trim(), ln: num(row.ln), lr: num(row.lr), tn: num(row.tn), tr: num(row.tr), te: num(row.te), st: row.st || {} }))
       .filter(row => row.year)
       .sort((a, b) => {
         const na = Number(rowYearNumeric(a.year));
@@ -1651,6 +1651,11 @@ Paris\t7">${esc(state.map.paste || '')}</textarea></div>
     return evolutionVisibleMeta().reduce((sum, meta) => sum + Math.max(0, num(row?.[meta.key])), 0);
   }
 
+  // nombre de créations dont le contrat le plus récent est en version préliminaire / annulé-abandonné (séries visibles)
+  function evolutionStatusCount(kind) {
+    const rows = evolutionRowsSorted(); if (!rows.some(r => Object.keys(r.st || {}).length)) return state.evolution?.statusExcluded ? null : 0;
+    return rows.reduce((s, r) => s + evolutionVisibleMeta().reduce((t, m) => t + num(r.st?.[m.key]?.[kind]), 0), 0);
+  }
   function evolutionGlobalTotal() {
     return evolutionRowsSorted().reduce((sum, row) => sum + evolutionTotalForRow(row), 0);
   }
@@ -1787,9 +1792,34 @@ Paris\t7">${esc(state.map.paste || '')}</textarea></div>
     }
   }
 
+  const evolutionDetailOn = () => state.evolution?.statusMode === 'detail' && state.evolution?.basisUsed === 'created';
+  // V29.28 : une colonne par référentiel et par année ; part active (couleur pleine), version préliminaire (hachurée), annulée / abandonnée (quadrillage gris)
+  function renderEvolutionColumns(rows, visibleMeta) {
+    const width = 1220, height = 470, pad = { left: 68, right: 26, top: 30, bottom: 56 }, innerW = width - pad.left - pad.right, innerH = height - pad.top - pad.bottom;
+    const maxValue = evolutionNiceMax(Math.max(1, ...rows.flatMap(row => visibleMeta.map(meta => Math.max(0, num(row[meta.key]))))));
+    const yFor = v => pad.top + innerH - (Math.max(0, num(v)) / maxValue) * innerH;
+    const gw = innerW / rows.length, bw = Math.max(3, Math.min(30, (gw - 12) / visibleMeta.length));
+    const defs = visibleMeta.map(meta => `<pattern id="evoPrelim-${meta.key}" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><rect width="7" height="7" fill="#ffffff"/><rect width="3.5" height="7" fill="${meta.color}"/></pattern>`).join('') +
+      `<pattern id="evoCancel" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="#eceff0"/><path d="M0 0L6 6M6 0L0 6" stroke="#8a969a" stroke-width="1.2"/></pattern>`;
+    const grid = [0, .25, .5, .75, 1].map(r => { const v = Math.round(maxValue * r), y = yFor(v); return `<line x1="${pad.left}" y1="${y}" x2="${width - pad.right}" y2="${y}" stroke="#d6e1dd" stroke-dasharray="4 6"/><text x="${pad.left - 12}" y="${y + 4}" fill="#607277" font-size="16" text-anchor="end" font-family="Arial, Helvetica, sans-serif">${frSmart(v)}</text>`; }).join('');
+    const bars = rows.map((row, i) => {
+      const x0 = pad.left + i * gw + (gw - bw * visibleMeta.length) / 2;
+      return visibleMeta.map((meta, j) => {
+        const tot = Math.max(0, num(row[meta.key])), st = row.st?.[meta.key] || {}, p = Math.min(tot, num(st.prelim)), c = Math.min(tot - p, num(st.cancel)), a = tot - p - c, x = x0 + j * bw;
+        if (!tot) return '';
+        const seg = (from, n, fill) => n > 0 ? `<rect x="${x + .5}" y="${yFor(from + n)}" width="${bw - 1}" height="${Math.max(.5, yFor(from) - yFor(from + n))}" fill="${fill}"/>` : '';
+        return seg(0, a, meta.color) + seg(a, p, `url(#evoPrelim-${meta.key})`) + seg(a + p, c, 'url(#evoCancel)') +
+          (bw >= 13 ? `<text x="${x + bw / 2}" y="${yFor(tot) - 5}" fill="${meta.color}" font-size="${bw >= 20 ? 13 : 11}" font-weight="700" text-anchor="middle" font-family="Arial, Helvetica, sans-serif">${frSmart(tot)}</text>` : '');
+      }).join('') + `<text x="${pad.left + i * gw + gw / 2}" y="${height - 10}" fill="#607277" font-size="16" text-anchor="middle" font-family="Arial, Helvetica, sans-serif">${esc(row.year)}</text>`;
+    }).join('');
+    return `<svg class="evolution-chart-svg" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg" aria-label="Créations par année, référentiel et statut du contrat"><defs>${defs}</defs>
+      <rect x="0" y="0" width="${width}" height="${height}" rx="16" fill="#ffffff"></rect>${grid}
+      <line x1="${pad.left}" y1="${pad.top + innerH}" x2="${width - pad.right}" y2="${pad.top + innerH}" stroke="#9fb7ae" stroke-width="1.5"></line>${bars}</svg>`;
+  }
   function renderEvolutionChart() {
     const rows = evolutionRowsSorted();
     const visibleMeta = evolutionVisibleMeta();
+    if (rows.length && visibleMeta.length && evolutionDetailOn()) return renderEvolutionColumns(rows, visibleMeta);
     if (!rows.length || !visibleMeta.length) {
       return `<div class="evolution-empty">Renseigne au moins une année et garde au moins un référentiel visible pour afficher le graphique.</div>`;
     }
@@ -2870,6 +2900,11 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
           <div class="field"><select data-evolution-basis="1">${[['auto','Automatique (comme l’Observatoire)'],['certification','Année de certification'],['created','Année de création']].map(([k,l])=>`<option value="${k}"${(state.evolution.yearBasis||'auto')===k?' selected':''}>${l}</option>`).join('')}</select></div>
           <p class="help">Certification : « Date de décision CD », sinon « Date de décision de certification ». Création : « Date de création ». Données connectées uniquement.</p>
         </div>
+        ${(state.evolution.yearBasis==='created'||state.evolution.basisUsed==='created')?`<div class="control-section">
+          <h3>Statut des contrats créés</h3>
+          <div class="field"><select data-evolution-status="1">${[['all','Tous, sans distinction'],['detail','Tous, en distinguant versions préliminaires et annulés / abandonnés'],['active','Contrats actifs seulement (préliminaires et annulés / abandonnés exclus)']].map(([k,l])=>`<option value="${k}"${(state.evolution.statusMode||'all')===k?' selected':''}>${l}</option>`).join('')}</select></div>
+          <p class="help">Statut du contrat le plus récent de chaque opération. « En distinguant » : une colonne par référentiel et par année, hachurée pour les versions préliminaires, quadrillée grise pour les annulés / abandonnés.</p>
+        </div>`:''}
         <div class="control-section">
           <h3>Référentiels affichés</h3>
           <div class="toggle-grid">
@@ -3593,13 +3628,13 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
           <section class="card evolution-kpi-card compact">
             <div class="evolution-kpi-label">Total période</div>
             <div class="evolution-kpi-value">${frSmart(total)}</div>
-            <div class="evolution-kpi-note">opérations cumulées${dataRuntime.connected&&state.evolution.basisUsed?` · année de ${state.evolution.basisUsed==='certification'?'certification':'création'}`:''}${dataRuntime.connected&&state.evolution.undated>0?`<br>${frSmart(state.evolution.undated)} sans année (hors courbe)`:''}</div>
+            <div class="evolution-kpi-note">opérations cumulées${dataRuntime.connected&&state.evolution.basisUsed?` · année de ${state.evolution.basisUsed==='certification'?'certification':'création'}`:''}${evolutionDetailOn()?`<br>dont ${frSmart(evolutionStatusCount('prelim'))} en version préliminaire · ${frSmart(evolutionStatusCount('cancel'))} annulées / abandonnées`:''}${state.evolution.statusExcluded&&state.evolution.basisUsed==='created'&&state.evolution.statusMode==='active'?`<br>hors ${frSmart(state.evolution.statusExcluded.prelim||0)} versions préliminaires et ${frSmart(state.evolution.statusExcluded.cancel||0)} annulées / abandonnées`:''}${dataRuntime.connected&&state.evolution.undated>0?`<br>${frSmart(state.evolution.undated)} sans année (hors courbe)`:''}</div>
           </section>
         </div>
         <section class="card evolution-chart-card evolution-chart-card-large">
           <div class="evolution-chart-card-title">Nombre d’opérations par année</div>
           <div class="evolution-chart-wrap">${renderEvolutionChart()}</div>
-          <div class="evolution-legend evolution-legend-grid">${visibleMeta.map(meta => `<span><i style="background:${meta.color}"></i>${esc(meta.label)}</span>`).join('')}</div>
+          <div class="evolution-legend evolution-legend-grid">${visibleMeta.map(meta => `<span><i style="background:${meta.color}"></i>${esc(meta.label)}</span>`).join('')}${evolutionDetailOn() ? `<span><i class="evo-swatch-prelim"></i>dont encore en version préliminaire${evolutionStatusCount('prelim') != null ? ` (${frSmart(evolutionStatusCount('prelim'))})` : ''}</span><span><i class="evo-swatch-cancel"></i>dont annulées / abandonnées${evolutionStatusCount('cancel') != null ? ` (${frSmart(evolutionStatusCount('cancel'))})` : ''}</span>` : ''}</div>
         </section>
       </div>`;
   }
@@ -5351,6 +5386,12 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       toast(state.map.regionZoom === 'all' ? 'Zoom cartographique : France entière.' : `Zoom cartographique : ${state.map.regionZoom}.`);
       return;
     }
+    if (t.dataset.evolutionStatus !== undefined) {
+      state.evolution.statusMode = ['detail','active'].includes(t.value) ? t.value : 'all';
+      if (dataRuntime.connected) dataApplyToModel('evolution', state.evolution);
+      saveTabData(activeTab); saveState(); renderControls(); renderSlide(); dataRenderSlideFilterToolbar();
+      return;
+    }
     if (t.dataset.evolutionBasis !== undefined) {
       state.evolution.yearBasis = ['certification','created'].includes(t.value) ? t.value : 'auto';
       if (dataRuntime.connected) dataApplyToModel('evolution', state.evolution);
@@ -6240,8 +6281,10 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     cHeader(ctx, state.evolution.title || 'ÉVOLUTION DES OPÉRATIONS', state.evolution.subtitle || 'Nombre d’opérations par année et par référentiel');
 
     const kpis = [
-      ['Total période', frSmart(total), 'opérations cumulées']
+      ['Total période', frSmart(total), 'opérations cumulées' + (state.evolution.basisUsed ? ` · année de ${state.evolution.basisUsed === 'certification' ? 'certification' : 'création'}` : '')]
     ];
+    if (evolutionDetailOn()) kpis.push(['Version préliminaire', frSmart(evolutionStatusCount('prelim')), 'créations encore en version préliminaire'], ['Annulées / abandonnées', frSmart(evolutionStatusCount('cancel')), 'créations annulées ou abandonnées']);
+    else if (state.evolution.statusMode === 'active' && state.evolution.basisUsed === 'created' && state.evolution.statusExcluded) kpis.push(['Exclues du compte', frSmart((state.evolution.statusExcluded.prelim || 0) + (state.evolution.statusExcluded.cancel || 0)), `${frSmart(state.evolution.statusExcluded.prelim || 0)} préliminaires · ${frSmart(state.evolution.statusExcluded.cancel || 0)} annulées / abandonnées`]);
     const kx=52, ky=158, kgap=16, kw=(1496-kgap*3)/4, kh=112;
     kpis.forEach((k,i)=>{
       const x=kx+i*(kw+kgap);
@@ -6259,6 +6302,20 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       return;
     }
     const chartX=x+82, chartY=y+76, chartW=w-120, chartH=365;
+    if(evolutionDetailOn()){
+      const maxV=evolutionNiceMax(Math.max(1,...rows.flatMap(row=>visibleMeta.map(meta=>Math.max(0,num(row[meta.key]))))));
+      const yF=v=>chartY+chartH-(Math.max(0,num(v))/maxV)*chartH, gw=chartW/rows.length, bw=Math.max(3,Math.min(34,(gw-14)/visibleMeta.length));
+      const pat=(draw)=>{const c=document.createElement('canvas');c.width=c.height=8;const g=c.getContext('2d');draw(g);return ctx.createPattern(c,'repeat');};
+      const pPrelim=m=>pat(g=>{g.fillStyle='#fff';g.fillRect(0,0,8,8);g.strokeStyle=m.color;g.lineWidth=3;g.beginPath();g.moveTo(-2,10);g.lineTo(10,-2);g.moveTo(-2,2);g.lineTo(2,-2);g.moveTo(6,10);g.lineTo(10,6);g.stroke();}), pCancel=pat(g=>{g.fillStyle='#eceff0';g.fillRect(0,0,8,8);g.strokeStyle='#8a969a';g.lineWidth=1.2;g.beginPath();g.moveTo(0,0);g.lineTo(8,8);g.moveTo(8,0);g.lineTo(0,8);g.stroke();});
+      [0,.25,.5,.75,1].forEach(r=>{const tick=Math.round(maxV*r),yy=yF(tick);ctx.save();ctx.strokeStyle='#d6e1dd';ctx.lineWidth=1;ctx.setLineDash([4,6]);ctx.beginPath();ctx.moveTo(chartX,yy);ctx.lineTo(chartX+chartW,yy);ctx.stroke();ctx.restore();ct(ctx,frSmart(tick),chartX-16,yy,14,500,EXPORT_MUTED,'right','middle');});
+      ctx.strokeStyle='#9fb7ae';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(chartX,chartY+chartH);ctx.lineTo(chartX+chartW,chartY+chartH);ctx.stroke();
+      rows.forEach((row,i)=>{const x0=chartX+i*gw+(gw-bw*visibleMeta.length)/2;ct(ctx,String(row.year),chartX+i*gw+gw/2,chartY+chartH+34,14,500,EXPORT_MUTED,'center');
+        visibleMeta.forEach((meta,j)=>{const tot=Math.max(0,num(row[meta.key])),st=row.st?.[meta.key]||{},p=Math.min(tot,num(st.prelim)),c=Math.min(tot-p,num(st.cancel)),a=tot-p-c,xx=x0+j*bw;if(!tot)return;
+          const seg=(from,n,fill)=>{if(n<=0)return;ctx.fillStyle=fill;ctx.fillRect(xx+.5,yF(from+n),bw-1,Math.max(.5,yF(from)-yF(from+n)));};seg(0,a,meta.color);seg(a,p,pPrelim(meta));seg(a+p,c,pCancel);
+          if(bw>=13)ct(ctx,frSmart(tot),xx+bw/2,yF(tot)-8,bw>=20?13:11,700,meta.color,'center');});});
+      let lx=x+26;const ly=y+h-36;[...visibleMeta.map(m=>[m.color,m.label]),[pPrelim({color:'#526c61'}),`dont version préliminaire (${frSmart(evolutionStatusCount('prelim'))})`],[pCancel,`dont annulées / abandonnées (${frSmart(evolutionStatusCount('cancel'))})`]].forEach(([fill,label])=>{ctx.fillStyle=fill;ctx.fillRect(lx,ly-8,16,16);ctx.strokeStyle='#b9c9c2';ctx.lineWidth=1;ctx.strokeRect(lx,ly-8,16,16);ct(ctx,label,lx+22,ly,13,600,EXPORT_TEXT,'left','middle');ctx.save();ctx.font='600 13px Arial, Helvetica, sans-serif';const tw=ctx.measureText(label).width;ctx.restore();lx+=40+tw;});
+      return;
+    }
     const maxValue=evolutionNiceMax(Math.max(...rows.flatMap(row=>visibleMeta.map(meta=>Math.max(0,num(row[meta.key]))))));
     const yFor=v=>chartY+chartH-(Math.max(0,num(v))/maxValue)*chartH;
     const xFor=i=>rows.length===1?chartX+chartW/2:chartX+i*(chartW/(rows.length-1));
@@ -7651,6 +7708,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       ['referential','rawStatus','year'].forEach(f=>{if(String(g[f]??'').trim()&&String(o[f]??'').trim()&&dataNorm(g[f])!==dataNorm(o[f]))(g._conflicts||(g._conflicts=new Set())).add(f);});
       g.rawRows.push(...o.rawRows);['name','department','postalCode','city','insee','socialZone','address','referential','moa','moaType','nature','heatingBefore','heatingAfter','heatingModeAfter','ecsBefore','ecsAfter','ecs','cooling','ventilation','structure','roofInsulation','wallInsulation','floorInsulation','windowMaterial','mentions','performance','profile','rawStatus'].forEach(key=>{if(!String(g[key]??'').trim()&&String(o[key]??'').trim())g[key]=o[key];});if(!g.year&&o.year)g.year=o.year;if(!g.certYear&&o.certYear)g.certYear=o.certYear;if(!g.createdYear&&o.createdYear)g.createdYear=o.createdYear;if(!g.dwellings&&o.dwellings)g.dwellings=o.dwellings;if(!g.buildings&&o.buildings)g.buildings=o.buildings;if(g.status==='notStarted'&&o.status!=='notStarted')g.status=o.status;g.sold=g.sold||o.sold;});
     const out=[...grouped.values()];
+    // V29.28 : état contractuel de l'opération = statut de son contrat le plus récent (version préliminaire, annulé / abandonné, actif)
+    out.forEach(o=>{const st=String(dataContractCols.status?o.rawRows?.[0]?.[dataContractCols.status]??'':'').trim();o.contractStatus=st;o.contractState=/pr[ée]liminaire/i.test(st)?'prelim':/annul|abandon/i.test(st)?'cancel':'active';});
     dataLastLoadStats={rows:rows.length,kept:mapped.length,dropped:rows.length-mapped.length,operations:out.length,multi:out.filter(o=>o.rawRows.length>1).length,
       conflicts:['referential','rawStatus','year'].map(f=>[f,out.filter(o=>o._conflicts?.has(f)).length]),contractDate:!!cDateHdr,
       contractStatus:dataContractStatus(out)};
@@ -7766,7 +7825,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   // V29.25.3 : même axe que « Évolution des projets » de l'Observatoire — automatique = certification si au moins une opération en a une, sinon création
   function dataEvolutionBasis(ops,choice){ if(choice==='certification'||choice==='created') return choice; return (ops||[]).some(o=>o.certYear)?'certification':'created'; }
   function dataEvolutionYear(o,basis){ return basis==='certification'?(o.certYear||0):(o.createdYear||Number(o.year)||0); }
-  function dataAggregateEvolution(ops,basis='created'){const m=new Map();ops.forEach(o=>{const yy=dataEvolutionYear(o,basis);if(!yy)return;const y=Number(yy);if(!m.has(y))m.set(y,{year:y,ln:0,lr:0,tn:0,tr:0,te:0});m.get(y)[dataReferentialSeries(o.referential)]++;});return [...m.values()].sort((a,b)=>a.year-b.year);}
+  function dataAggregateEvolution(ops,basis='created',mode='all',excluded={}){const m=new Map();excluded.prelim=0;excluded.cancel=0;ops.forEach(o=>{const yy=dataEvolutionYear(o,basis);if(!yy)return;const cs=o.contractState||'active';if(mode==='active'&&cs!=='active'){excluded[cs]++;return;}const y=Number(yy);if(!m.has(y))m.set(y,{year:y,ln:0,lr:0,tn:0,tr:0,te:0,st:{}});const r=m.get(y),k=dataReferentialSeries(o.referential);r[k]++;if(cs!=='active'){(r.st[k]||(r.st[k]={prelim:0,cancel:0}))[cs]++;}});return [...m.values()].sort((a,b)=>a.year-b.year);}
   function dataDpeMeanScore(ops,keyAliases){const vals=[];ops.forEach(o=>(o.rawRows||[o.raw]).forEach(r=>{const hs=Object.keys(r||{}),i=dataResolveHeader(hs,keyAliases);if(i>=0){const v=r[hs[i]],score=dataDpeScore(v)||dataNumber(v);if(score>=1&&score<=7)vals.push(score);}}));return vals.length?vals.reduce((a,b)=>a+b,0)/vals.length:null;}
   function dataEnsureTunnelStatuses(model){
     if(!model)return;
@@ -7795,7 +7854,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     else if(type==='mentionList'){model.items=dataAggregateTags(ops,'mention');model.connectedTotals={dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}
     else if(type==='performanceList'){model.items=dataAggregateTags(ops,'performance');model.connectedTotals={dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}
     else if(type==='labels'){model.labels=dataAggregateTags(ops,'mention');model.performances=dataAggregateTags(ops,'performance');}
-    else if(type==='evolution'){const basis=dataEvolutionBasis(ops,model.yearBasis);model.basisUsed=basis;model.undated=ops.filter(o=>!dataEvolutionYear(o,basis)).length;model.rows=dataAggregateEvolution(ops,basis);const present=new Set(model.rows.flatMap(r=>['ln','lr','tn','tr','te'].filter(k=>r[k]>0)));model.visible={ln:present.has('ln'),lr:present.has('lr'),tn:present.has('tn'),tr:present.has('tr'),te:present.has('te')};}
+    else if(type==='evolution'){const basis=dataEvolutionBasis(ops,model.yearBasis);model.basisUsed=basis;model.undated=ops.filter(o=>!dataEvolutionYear(o,basis)).length;const ex={},mode=['detail','active'].includes(model.statusMode)?model.statusMode:'all';model.rows=dataAggregateEvolution(ops,basis,mode,ex);model.statusExcluded=mode==='active'?ex:null;model.statusTotals=ops.filter(o=>dataEvolutionYear(o,basis)).reduce((t,o)=>{t[o.contractState||'active']=(t[o.contractState||'active']||0)+1;return t;},{});const present=new Set(model.rows.flatMap(r=>['ln','lr','tn','tr','te'].filter(k=>r[k]>0)));model.visible={ln:present.has('ln'),lr:present.has('lr'),tn:present.has('tn'),tr:present.has('tr'),te:present.has('te')};}
     else if(type==='heatingMatrix'){const a=dataAggregateMatrix(ops,'heatingBefore','heatingAfter');model.vectors=a.vectors;model.values=a.values;}
     else if(type==='ecsMatrix'){const a=dataAggregateMatrix(ops,'ecsBefore','ecsAfter');model.vectors=a.vectors;model.values=a.values;}
     else if(type==='equipments'){model.heat=dataPercentItems(ops,'heatingModeAfter').length?dataPercentItems(ops,'heatingModeAfter'):dataPercentItems(ops,'heatingAfter');model.ecs=dataPercentItems(ops,'ecs').length?dataPercentItems(ops,'ecs'):dataPercentItems(ops,'ecsAfter');model.cooling=dataPercentItems(ops,'cooling');model.ventilation=dataPercentItems(ops,'ventilation');const mm=model.metrics||{};[['bbioInitial',DATA_FIELD_ALIASES.bbio],['bbioMax',DATA_FIELD_ALIASES.bbioMax],['cep',DATA_FIELD_ALIASES.cep],['cepMax',DATA_FIELD_ALIASES.cepMax],['ubatInitial',DATA_FIELD_ALIASES.ubatBefore],['ubat',DATA_FIELD_ALIASES.ubatAfter],['dh',DATA_FIELD_ALIASES.dh],['dhMax',DATA_FIELD_ALIASES.dhMax],['tic',DATA_FIELD_ALIASES.tic],['ticRef',DATA_FIELD_ALIASES.ticRef]].forEach(([k,a])=>{const v=dataMeanFromRows(ops,a);if(v!==null)mm[k]=v;});mm.bbioGain=Math.max(0,(mm.bbioMax||0)-(mm.bbioInitial||0));mm.cepGain=Math.max(0,(mm.cepMax||0)-(mm.cep||0));model.metrics=mm;}
@@ -7807,7 +7866,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   function dataCoverage(type,model,per=dataPerimeter(model)){const ops=per.ops,n=ops.length,has=(f)=>ops.filter(o=>String(o[f]??'').trim()).length;
     const mk=(used,what)=>{const miss=n-used;return {used,missing:miss,level:miss>0?'warn':'ok',short:miss>0?`${frSmart(miss)} non représentée${miss>1?'s':''}`:`${frSmart(n)} représentée${n>1?'s':''}`,detail:miss>0?`${frSmart(miss)} opération${miss>1?'s':''} du périmètre ${miss>1?'sont absentes':'est absente'} du graphique : ${what}. ${frSmart(used)} sur ${frSmart(n)} représentées.`:`Les ${frSmart(n)} opérations du périmètre sont représentées.`};};
     if(focused.supported(type))return {used:n,missing:0,level:'ok',short:`${frSmart(n)} op. · ${frSmart(per.contracts)} contrats`,detail:`Slide calculée sur les ${frSmart(per.contracts)} contrats des ${frSmart(n)} opérations du périmètre (mêmes opérations que les autres slides aux mêmes filtres). Les indicateurs sans valeur sont signalés dans la slide.`};
-    if(type==='evolution')return mk(n-(Number(model.undated)||0),'sans année utilisable (année de certification ou de création)');
+    if(type==='evolution'){const ex=model.statusExcluded,nEx=ex?(ex.prelim||0)+(ex.cancel||0):0;return mk(n-(Number(model.undated)||0)-nEx,[(Number(model.undated)||0)?`${frSmart(Number(model.undated))} sans année utilisable (année ${model.basisUsed==='created'?'de création':'de certification'})`:'',nEx?`${frSmart(ex.prelim||0)} en version préliminaire et ${frSmart(ex.cancel||0)} annulée(s) / abandonnée(s), exclues par le réglage « Statut des contrats »`:''].filter(Boolean).join(' ; '));}
     if(type==='map'){const un=Number(model.dataUnmappedCount)||0;return mk(n-un,'sans département reconnu');}
     if(type==='cityList'||type==='communeMap'){const m=Array.isArray(model.missing)?model.missing.length:Number(model.missing)||0;return mk(n-m,'sans commune reconnue');}
     if(type==='mentionList'||type==='labels')return mk(ops.filter(o=>dataAggregateTags([o],'mention').length).length,'sans mention ni label renseigné');
