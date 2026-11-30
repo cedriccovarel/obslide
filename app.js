@@ -2554,8 +2554,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   const dataPerimeterCache=new Map();
   function dataPerimeter(model){const f=dataSlideFilter(model),key=dataFilterKey(f)+'|'+(dataScopeAll?'tous':'obs')+'|'+(dataLaunchScope?._codeSet?.size||0);
     const hit=dataPerimeterCache.get(key);if(hit&&hit.base===dataRuntime.operations)return hit;
-    const ops=dataFilterOps(dataRuntime.operations,f),list=ops.map(o=>dataNorm(o.code)||dataNorm(o.name)).sort();
-    const per={key,filterKey:dataFilterKey(f),base:dataRuntime.operations,ops,n:ops.length,codes:new Set(list),fp:dataFingerprint(list),contracts:ops.reduce((s,o)=>s+Math.max(1,o.rawRows?.length||0),0)};per.byStatus=dataContractStatus(ops);
+    const ops=dataFilterOps(dataRuntime.operations,f),list=ops.map(dataOpKey).sort();
+    const per={key,filterKey:dataFilterKey(f),base:dataRuntime.operations,ops,n:ops.length,codes:new Set(list),fp:dataFingerprint(list),contracts:ops.reduce((s,o)=>s+dataContractRows(o).length,0),rows:ops.reduce((s,o)=>s+Math.max(1,o.rawRows?.length||0),0)};per.byStatus=dataContractStatus(ops);
     if(dataPerimeterCache.size>200)dataPerimeterCache.clear();dataPerimeterCache.set(key,per);return per;}
   let focusedSourceCache;
   function focusedDataRows() {
@@ -2566,7 +2566,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     return focusedSourceCache.rows;
   }
   function renderFocused(type, model) {
-    const per = dataPerimeter(model), rows = focusedDataRows().filter(r => per.codes.has(dataNorm(r.code)));
+    const per = dataPerimeter(model), rows = focused.rowsOf(per.ops, dataRuntime.anonymized);
     return focused.svg(type, model, rows, { logo: GLOBAL_SLIDE_LOGO_DATA_URL, connected: dataRuntime.connected, textScale: currentTextScale() });
   }
   function dataSlideFilterLabel(def,selection,totalOptions){
@@ -7507,7 +7507,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   function dataApplyLaunchScope(ops){
     if(dataScopeAll)return ops||[];
     if(!dataLaunchScope||!dataLaunchScope._codeSet||!dataLaunchScope._codeSet.size)return ops||[];
-    return (ops||[]).filter(o=>dataLaunchScope._codeSet.has(dataNorm(o?.code)));
+    return (ops||[]).filter(o=>o?._rc===false?!!o._launch:dataLaunchScope._codeSet.has(dataNorm(o?.code)));
   }
   function dataClearLaunchScope(){
     dataLaunchScope=null;
@@ -7543,7 +7543,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const onMsg=e=>{ if(e.origin!==location.origin||e.source!==opener) return; const d=e.data; if(d?.type!=='newosb-generator-others'||d.token!==token) return;
       window.removeEventListener('message',onMsg); dataOthersPending=false;
       let others=[]; try{ others=dataRowsToOperations(Array.isArray(d.otherOperationRows)?d.otherOperationRows:[]); }catch(err){ console.error('Obslide : contrats hors périmètre',err); toast('Contrats hors périmètre illisibles.'); return; }
-      const have=new Set(dataRuntime.operations.map(o=>dataNorm(o?.code))); others=others.filter(o=>!have.has(dataNorm(o?.code)));
+      const have=new Set(dataRuntime.operations.map(dataOpKey)); others=others.filter(o=>!have.has(dataOpKey(o)));
       dataRuntime.operations=[...dataRuntime.operations,...others]; dataRuntime.othersLoaded=true; dataRuntime.otherCount=others.length;
       dataPopulateFilters(); dataSyncViews(); try{ dataUpdateBadge(); dataRenderSlideFilterToolbar(); renderControls(); renderSlide(); }catch(err){ console.error(err); }
       const n=dataRuntime.filtered?.length||0; toast(`Sans périmètre : ${n} opération${n>1?'s':''} (tous les contrats disponibles).`); };
@@ -7567,7 +7567,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     }
     // 2. Opérations : lignes source converties par Obslide, comme pour sa propre source.
     let ops=[];
-    try{ops=Array.isArray(d.operationRows)?dataRowsToOperations(d.operationRows):(Array.isArray(d.operations)?d.operations:[]);}
+    try{ops=Array.isArray(d.operationRows)?dataRowsToOperations(d.operationRows):(Array.isArray(d.operations)?d.operations:[]);ops.forEach(o=>{o._launch=true;});}
     catch(err){console.error('Obslide : opérations de l’Observatoire',err);problems.push(`opérations illisibles (${err.message||err})`);}
     let others=[];
     try{ if(Array.isArray(d.otherOperationRows)&&d.otherOperationRows.length) others=dataRowsToOperations(d.otherOperationRows); }
@@ -7695,9 +7695,9 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       const year=dataNumber(dataRawValue(r,fields.year))||dataDateYear(dataRawValue(r,fields.createdDate));
       let nature=String(dataRawValue(r,fields.nature)||'').trim();
       if(fields.nature && dataNorm(fields.nature)==='renovation') nature=dataBoolish(dataRawValue(r,fields.nature))?'Rénovation':''; if(!nature){const rr=dataNorm(dataRawValue(r,fields.referential));nature=/renov/.test(rr)?'Rénovation':(/neuf/.test(rr)?'Neuf':'');}
-      const code=String(dataRawValue(r,fields.code)||`OPE-${i+1}`).trim();
+      const realCode=String(dataRawValue(r,fields.code)||'').trim(), code=realCode||`OPE-${i+1}`;
       const certYear=certHdr?dataDateYear(r[certHdr]):0, createdYear=createdHdr?dataDateYear(r[createdHdr]):0;
-      return {certYear,createdYear,code,name:String(dataRawValue(r,fields.name)||`Opération ${i+1}`).trim(),department:dataDepartment(dataFirstNonEmpty([dataRawValue(r,fields.department),dataRawValue(r,fields.postalCode),dataRawValue(r,fields.address)])),postalCode:String(dataRawValue(r,fields.postalCode)||'').trim(),city:String(dataRawValue(r,fields.city)||'').trim(),insee:String(dataRawValue(r,fields.insee)||'').trim(),socialZone:socialZoneNormalizeLabel(dataRawValue(r,fields.socialZone)||''),longitude:Number(dataRawValue(r,fields.longitude))||null,latitude:Number(dataRawValue(r,fields.latitude))||null,address:String(dataRawValue(r,fields.address)||'').trim(),referential:String(dataRawValue(r,fields.referential)||'Non précisé').trim(),moa:String(dataRawValue(r,fields.moa)||'Non précisé').trim(),moaType:String(dataRawValue(r,fields.moaType)||'').trim(),status:dataStatus(rawStatus),rawStatus,sold:/sold/.test(dataNorm(rawStatus)),dwellings:dataNumber(dataRawValue(r,fields.dwellings)),buildings:dataNumber(dataRawValue(r,fields.buildings)),year:year||'',nature,heatingBefore:String(dataRawValue(r,fields.heatingBefore)||'').trim(),heatingAfter:String(dataRawValue(r,fields.heatingAfter)||'').trim(),heatingModeAfter:String(dataRawValue(r,fields.heatingModeAfter)||'').trim(),ecsBefore:String(dataRawValue(r,fields.ecsBefore)||'').trim(),ecsAfter:String(dataRawValue(r,fields.ecsAfter)||'').trim(),ecs:String(dataRawValue(r,fields.ecs)||'').trim(),cooling:String(dataRawValue(r,fields.cooling)||'').trim(),ventilation:String(dataRawValue(r,fields.ventilation)||'').trim(),structure:String(dataRawValue(r,fields.structure)||'').trim(),roofInsulation:String(dataRawValue(r,fields.roofInsulation)||'').trim(),wallInsulation:String(dataRawValue(r,fields.wallInsulation)||'').trim(),floorInsulation:String(dataRawValue(r,fields.floorInsulation)||'').trim(),windowMaterial:String(dataRawValue(r,fields.windowMaterial)||'').trim(),mentions:String(dataRawValue(r,fields.mentions)||'').trim(),performance:String(dataRawValue(r,fields.performance)||'').trim(),profile:String(dataRawValue(r,fields.profile)||'').trim(),raw:r,rawRows:[r],fields};
+      return {_rc:!!realCode,certYear,createdYear,code,name:String(dataRawValue(r,fields.name)||`Opération ${i+1}`).trim(),department:dataDepartment(dataFirstNonEmpty([dataRawValue(r,fields.department),dataRawValue(r,fields.postalCode),dataRawValue(r,fields.address)])),postalCode:String(dataRawValue(r,fields.postalCode)||'').trim(),city:String(dataRawValue(r,fields.city)||'').trim(),insee:String(dataRawValue(r,fields.insee)||'').trim(),socialZone:socialZoneNormalizeLabel(dataRawValue(r,fields.socialZone)||''),longitude:Number(dataRawValue(r,fields.longitude))||null,latitude:Number(dataRawValue(r,fields.latitude))||null,address:String(dataRawValue(r,fields.address)||'').trim(),referential:String(dataRawValue(r,fields.referential)||'Non précisé').trim(),moa:String(dataRawValue(r,fields.moa)||'Non précisé').trim(),moaType:String(dataRawValue(r,fields.moaType)||'').trim(),status:dataStatus(rawStatus),rawStatus,sold:/sold/.test(dataNorm(rawStatus)),dwellings:dataNumber(dataRawValue(r,fields.dwellings)),buildings:dataNumber(dataRawValue(r,fields.buildings)),year:year||'',nature,heatingBefore:String(dataRawValue(r,fields.heatingBefore)||'').trim(),heatingAfter:String(dataRawValue(r,fields.heatingAfter)||'').trim(),heatingModeAfter:String(dataRawValue(r,fields.heatingModeAfter)||'').trim(),ecsBefore:String(dataRawValue(r,fields.ecsBefore)||'').trim(),ecsAfter:String(dataRawValue(r,fields.ecsAfter)||'').trim(),ecs:String(dataRawValue(r,fields.ecs)||'').trim(),cooling:String(dataRawValue(r,fields.cooling)||'').trim(),ventilation:String(dataRawValue(r,fields.ventilation)||'').trim(),structure:String(dataRawValue(r,fields.structure)||'').trim(),roofInsulation:String(dataRawValue(r,fields.roofInsulation)||'').trim(),wallInsulation:String(dataRawValue(r,fields.wallInsulation)||'').trim(),floorInsulation:String(dataRawValue(r,fields.floorInsulation)||'').trim(),windowMaterial:String(dataRawValue(r,fields.windowMaterial)||'').trim(),mentions:String(dataRawValue(r,fields.mentions)||'').trim(),performance:String(dataRawValue(r,fields.performance)||'').trim(),profile:String(dataRawValue(r,fields.profile)||'').trim(),raw:r,rawRows:[r],fields};
     }).filter(o=>o.code||o.name);
     // Une opération peut apparaître sur plusieurs lignes/bâtiments : on la compte une seule fois.
     // V29.27 : contrats d'une même opération lus du plus récent au plus ancien (date de création du contrat, puis numéro) :
@@ -7705,16 +7705,17 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const cDateHdr=dataExactHeader(headers,'Contrat: Date de création')||dataExactHeader(headers,'Date de création du contrat')||dataExactHeader(headers,'Date de création'), cNoHdr=dataExactHeader(headers,'Contrat: Numéro du contrat')||dataExactHeader(headers,'Numéro du contrat');
     dataContractCols={status:dataExactHeader(headers,'Contrat: Statut')||dataExactHeader(headers,'Statut du contrat')||dataExactHeader(headers,'Statut'),number:cNoHdr,code:fields.code||null};
     const stamp=v=>{ if(v instanceof Date)return v.getTime()/864e5; const t=String(v??'').trim(); let m; if(/^\d{5}(?:[.,]\d+)?$/.test(t))return Number(t.replace(',','.'))-25569; if((m=/^(\d{4})-(\d{2})-(\d{2})/.exec(t)))return Date.UTC(+m[1],m[2]-1,+m[3])/864e5; if((m=/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(t))){const y=+m[3]<100?2000+ +m[3]:+m[3];return Date.UTC(y,m[2]-1,+m[1])/864e5;} return -Infinity; };
-    mapped.forEach((o,i)=>{const r=o.rawRows[0]||{};o._ord=[stamp(cDateHdr?r[cDateHdr]:''),String(cNoHdr?r[cNoHdr]??'':''),i];});
+    // V29.28.2 : identité d'une opération comme dans l'Observatoire — code interne, sinon n° de contrat (lignes sans code), sinon nom
+    mapped.forEach((o,i)=>{const r=o.rawRows[0]||{},no=String(cNoHdr?r[cNoHdr]??'':'').trim();o._ord=[stamp(cDateHdr?r[cDateHdr]:''),no,i];o.key=o._rc?dataNorm(o.code):no?'contrat:'+dataNorm(no):'nom:'+dataNorm(o.name);});
     mapped.sort((a,b)=>(b._ord[0]-a._ord[0])||(b._ord[1]>a._ord[1]?1:b._ord[1]<a._ord[1]?-1:0)||(a._ord[2]-b._ord[2]));
     const grouped=new Map();
-    mapped.forEach(o=>{const k=dataNorm(o.code)||dataNorm(o.name);delete o._ord;if(!grouped.has(k)){grouped.set(k,o);return;}const g=grouped.get(k);
+    mapped.forEach(o=>{const k=o.key;delete o._ord;if(!grouped.has(k)){grouped.set(k,o);return;}const g=grouped.get(k);
       ['referential','rawStatus','year'].forEach(f=>{if(String(g[f]??'').trim()&&String(o[f]??'').trim()&&dataNorm(g[f])!==dataNorm(o[f]))(g._conflicts||(g._conflicts=new Set())).add(f);});
       g.rawRows.push(...o.rawRows);['name','department','postalCode','city','insee','socialZone','address','referential','moa','moaType','nature','heatingBefore','heatingAfter','heatingModeAfter','ecsBefore','ecsAfter','ecs','cooling','ventilation','structure','roofInsulation','wallInsulation','floorInsulation','windowMaterial','mentions','performance','profile','rawStatus'].forEach(key=>{if(!String(g[key]??'').trim()&&String(o[key]??'').trim())g[key]=o[key];});if(!g.year&&o.year)g.year=o.year;if(!g.certYear&&o.certYear)g.certYear=o.certYear;if(!g.createdYear&&o.createdYear)g.createdYear=o.createdYear;if(!g.dwellings&&o.dwellings)g.dwellings=o.dwellings;if(!g.buildings&&o.buildings)g.buildings=o.buildings;if(g.status==='notStarted'&&o.status!=='notStarted')g.status=o.status;g.sold=g.sold||o.sold;});
     const out=dataApplyOverrides([...grouped.values()]);
     // V29.28 : état contractuel de l'opération = statut de son contrat le plus récent (version préliminaire, annulé / abandonné, actif)
-    out.forEach(o=>{const st=String(dataContractCols.status?o.rawRows?.[0]?.[dataContractCols.status]??'':'').trim();o.contractStatus=st;o.contractState=/pr[ée]liminaire/i.test(st)?'prelim':/annul|abandon/i.test(st)?'cancel':'active';});
-    dataLastLoadStats={rows:rows.length,kept:mapped.length,dropped:rows.length-mapped.length,operations:out.length,multi:out.filter(o=>o.rawRows.length>1).length,
+    out.forEach(o=>{const st=String(dataContractCols.status?dataContractRows(o)[0]?.[dataContractCols.status]??'':'').trim();o.contractStatus=st;o.contractState=/pr[ée]liminaire/i.test(st)?'prelim':/annul|abandon/i.test(st)?'cancel':'active';});
+    dataLastLoadStats={rows:rows.length,kept:mapped.length,dropped:rows.length-mapped.length,operations:out.length,multi:out.filter(o=>dataContractRows(o).length>1).length,contracts:out.reduce((s,o)=>s+dataContractRows(o).length,0),buildingRows:out.reduce((s,o)=>s+o.rawRows.length-dataContractRows(o).length,0),recollRows:out.reduce((s,o)=>s+o.rawRows.filter(r=>r?.__recollExtra).length,0),
       conflicts:['referential','rawStatus','year'].map(f=>[f,out.filter(o=>o._conflicts?.has(f)).length]),contractDate:!!cDateHdr,
       contractStatus:dataContractStatus(out)};
     return out;
@@ -7722,7 +7723,10 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   let dataLastLoadStats=null, dataContractCols={status:null,number:null,code:null};
   // contrats par statut (statut du contrat), dont lignes sans numéro de contrat : [[statut, contrats, sans numéro]]
   // contrats par statut : [[statut, contrats, sans numéro de contrat, sans code d'opération]]
-  function dataContractStatus(ops){const c=dataContractCols,m=new Map();for(const o of ops||[])for(const r of (o.rawRows||[])){const k=String(c.status?r?.[c.status]??'':'').trim()||'Statut non renseigné';const e=m.get(k)||[0,0,0];e[0]++;if(c.number&&!String(r?.[c.number]??'').trim())e[1]++;if(c.code&&!String(r?.[c.code]??'').trim())e[2]++;m.set(k,e);}return [...m].map(([k,[n,nn,nc]])=>[k,n,nn,nc]).sort((a,b)=>b[1]-a[1]);}
+  // V29.28.2 : une ligne n'est un contrat que la 1re fois que son numéro apparaît dans l'opération ; les lignes suivantes du même contrat
+  // (une ligne par bâtiment) et les lignes ajoutées par TotalRecoll (__recollExtra) sont des lignes « bâtiment ».
+  function dataContractRows(o){const c=dataContractCols,seen=new Set(),out=[];for(const r of (o.rawRows||[])){if(r?.__recollExtra)continue;const n=c.number?String(r?.[c.number]??'').trim():'';if(n){if(seen.has(n))continue;seen.add(n);}out.push(r);}return out.length?out:(o.rawRows||[]).slice(0,1);}
+  function dataContractStatus(ops){const c=dataContractCols,m=new Map();for(const o of ops||[])for(const r of dataContractRows(o)){const k=String(c.status?r?.[c.status]??'':'').trim()||'Statut non renseigné';const e=m.get(k)||[0,0,0];e[0]++;if(c.number&&!String(r?.[c.number]??'').trim())e[1]++;if(c.code&&!String(r?.[c.code]??'').trim())e[2]++;m.set(k,e);}return [...m].map(([k,[n,nn,nc]])=>[k,n,nn,nc]).sort((a,b)=>b[1]-a[1]);}
   const dataStatusText=list=>list.map(([k,n,nn,nc])=>{const d=[nn?`${frSmart(nn)} sans numéro de contrat`:'',nc?`${frSmart(nc)} sans code d’opération`:''].filter(Boolean).join(', ');return `${k} ${frSmart(n)}${d?` (dont ${d})`:''}`;}).join(' · ');
   // tableau collé depuis Excel / Google Sheets : tabulations, cellules entre guillemets (retours à la ligne internes) ; sinon CSV
   function dataParsePasted(text){const src=String(text||'').replace(/\r\n?/g,'\n');if(!/\t/.test(src.split('\n')[0]||''))return dataParseCSV(src);const rows=[];let row=[],cell='',q=false;for(let i=0;i<src.length;i++){const c=src[i];if(q){if(c==='"'&&src[i+1]==='"'){cell+='"';i++;}else if(c==='"')q=false;else cell+=c;continue;}if(c==='"'&&cell===''){q=true;continue;}if(c==='\t'){row.push(cell);cell='';continue;}if(c==='\n'){row.push(cell);if(row.some(x=>String(x).trim()))rows.push(row);row=[];cell='';continue;}cell+=c;}row.push(cell);if(row.some(x=>String(x).trim()))rows.push(row);if(rows.length<2)return[];const headers=rows[0].map(x=>String(x).trim());return rows.slice(1).map(r=>Object.fromEntries(headers.map((h,i)=>[h,String(r[i]??'').trim()])));}
@@ -7910,7 +7914,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if(type==='equipments')return {fields:['heatingModeAfter'],missing:ops=>ops.filter(o=>!String(o.heatingModeAfter??o.heatingAfter??'').trim())};
     if(type==='envelope')return {fields:['structure'],missing:ops=>ops.filter(blank('structure'))};
     return null;}
-  const dataOpKey=o=>dataNorm(o?.code)||dataNorm(o?.name);
+  function dataOpKey(o){return o?.key||dataNorm(o?.code)||dataNorm(o?.name);}
   function dataApplyOverrides(ops){const ov=state?.dataOverrides;if(!ov||!ops)return ops;for(const o of ops){const e=ov[dataOpKey(o)];if(!e)continue;for(const [f,v] of Object.entries(e)){const d=FILL_FIELDS[f];if(!d||v===''||v==null)continue;o[f]=d.conv(String(v));if(f==='createdYear'&&!o.year)o.year=o[f];(o._manual||(o._manual=new Set())).add(f);}dataHasTagCache.delete(o);}return ops;}
   let fillUi={page:0,q:''};
   function dataOpenFill(){const t=tabType(activeTab),m=state[t],def=dataFillDef(t,m);if(!def)return;const per=dataPerimeter(m),all=def.missing(per.ops);
@@ -7938,13 +7942,13 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   document.addEventListener('click',e=>{if(e.target.closest?.('[data-fill-open]')){e.preventDefault();fillUi={page:0,q:''};dataOpenFill();}});
   // V29.27 : bandeau explicite sous les filtres — ce que la slide prend en compte et ce qu'elle laisse de côté
   function dataSlideScopeStrip(type,model,per,cov){const isF=focused.supported(type),noNum=per.byStatus.reduce((s,x)=>s+x[2],0),noCode=per.byStatus.reduce((s,x)=>s+(x[3]||0),0),manual=per.ops.filter(o=>o._manual).length,fill=dataFillDef(type,model);
-    const unit=isF?`Unité comptée : <b>contrats</b> (${frSmart(per.contracts)} contrats des ${frSmart(per.n)} opérations)`:`Unité comptée : <b>opérations</b>`;
+    const unit=isF?`Unité comptée : <b>lignes source</b> (${frSmart(per.rows)} lignes — ${frSmart(per.contracts)} contrats et ${frSmart(per.rows-per.contracts)} lignes bâtiment — des ${frSmart(per.n)} opérations)`:`Unité comptée : <b>opérations</b>`;
     const excl=[];if(!dataScopeAll&&dataLaunchScope?._codeSet?.size){const out=dataRuntime.operations.length-dataApplyLaunchScope(dataRuntime.operations).length;if(out>0)excl.push(`${frSmart(out)} opération${out>1?'s':''} hors périmètre Observatoire (case « Limiter au périmètre Observatoire »)`);}
     const fOut=dataApplyLaunchScope(dataRuntime.operations).length-per.n;if(fOut>0)excl.push(`${frSmart(fOut)} écartée${fOut>1?'s':''} par les filtres de la slide`);
     if(cov.missing>0)excl.push(cov.detail.replace(/ \d[\d\s\u202f]* sur [\d\s\u202f]+ représentées\.$/,''));
     return `<div class="slide-scope-strip" data-slide-scope="1">
-      <div><span class="k">Périmètre</span><b>${frSmart(per.n)}</b> opération${per.n>1?'s':''} · <b>${frSmart(per.contracts)}</b> contrats <em class="perim-fp">#${per.fp}</em></div>
-      <div><span class="k">Contrats par statut</span>${esc(dataStatusText(per.byStatus))||'—'}${noNum?` <strong class="warn">⚠ ${frSmart(noNum)} ligne${noNum>1?'s':''} sans numéro de contrat</strong>`:''}${noCode?` <strong class="warn">⚠ ${frSmart(noCode)} ligne${noCode>1?'s':''} sans code d’opération (chacune comptée comme une opération)</strong>`:''}</div>
+      <div><span class="k">Périmètre</span><b>${frSmart(per.n)}</b> opération${per.n>1?'s':''} · <b>${frSmart(per.contracts)}</b> contrats${per.rows>per.contracts?` · ${frSmart(per.rows)} lignes (dont ${frSmart(per.rows-per.contracts)} lignes bâtiment)`:''} <em class="perim-fp">#${per.fp}</em></div>
+      <div><span class="k">Contrats par statut</span>${esc(dataStatusText(per.byStatus))||'—'}${noNum?` <strong class="warn">⚠ ${frSmart(noNum)} ligne${noNum>1?'s':''} sans numéro de contrat</strong>`:''}${noCode?` <strong class="warn">⚠ ${frSmart(noCode)} ligne${noCode>1?'s':''} sans code d’opération (regroupées par numéro de contrat, comme dans l’Observatoire)</strong>`:''}</div>
       <div><span class="k">Pris en compte</span><span class="is-ok">✓ ${frSmart(cov.used)} opération${cov.used>1?'s':''}</span> · ${unit}${manual?` · <span class="is-manual">✎ ${frSmart(manual)} complétée${manual>1?'s':''} à la main</span>`:''}</div>
       <div><span class="k">Non pris en compte</span>${excl.length?`<span class="is-warn">⚠ ${excl.map(esc).join(' ; ')}</span>`:'<span class="is-ok">aucune opération du périmètre n’est laissée de côté</span>'}${fill&&fill.missing(per.ops).length?` <button type="button" class="btn btn-small btn-primary fill-open" data-fill-open="1">Compléter ${frSmart(fill.missing(per.ops).length)} opération${fill.missing(per.ops).length>1?'s':''}</button>`:''} <button type="button" class="link" data-perimeter-open="1">Contrôle de toutes les slides</button></div></div>`;}
   // contrôle de toutes les slides connectées : mêmes filtres ⇒ même empreinte ; écarts et pertes signalés
@@ -7960,10 +7964,11 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const L=a.load,conf=L?L.conflicts.filter(([,n])=>n>0):[],names={referential:'référentiel',rawStatus:'statut',year:'année'};
     const checks=[
       ['Lignes lues dans la source',L?frSmart(L.rows):'—',L&&L.dropped?'warn':'ok',L&&L.dropped?`${frSmart(L.dropped)} ligne(s) sans code ni nom écartée(s)`:'aucune ligne écartée'],
-      ['Opérations après regroupement des contrats',frSmart(a.total),'ok',L?`${frSmart(L.multi)} opération(s) à plusieurs contrats, lus du plus récent au plus ancien${L.contractDate?'':' (date de création du contrat absente : ordre par numéro)'}`:''],
+      ['Contrats et lignes bâtiment',L?`${frSmart(L.contracts)} contrats distincts · ${frSmart(L.buildingRows)} lignes bâtiment`:'—','ok',L?`lignes bâtiment = même n° de contrat répété (une ligne par bâtiment)${L.recollRows?` ou ajoutées par TotalRecoll (${frSmart(L.recollRows)})`:''} : comptées une seule fois comme contrat, leurs données techniques restent utilisées`:''],
+      ['Opérations après regroupement',frSmart(a.total),'ok',L?`${frSmart(L.multi)} opération(s) à plusieurs contrats, lus du plus récent au plus ancien${L.contractDate?'':' (date de création du contrat absente : ordre par numéro)'}`:''],
       ['Contrats contradictoires dans une opération',conf.length?conf.map(([f,n])=>`${frSmart(n)} ${names[f]}`).join(' · '):'aucun',conf.length?'warn':'ok',conf.length?'valeur retenue = celle du contrat le plus récent ; vérifier la source':''],
       ['Périmètre Observatoire',a.scopeAll?'tous les contrats':a.launchSize?`${frSmart(a.inScope)} opérations`:'non transmis',a.launchAbsent?'bad':'ok',a.launchAbsent?`${frSmart(a.launchAbsent)} code(s) du périmètre de l’Observatoire absent(s) des données reçues`:(a.launchSize?'tous les codes du périmètre sont présents':'')],
-      ['Contrats reçus par statut',L?.contractStatus?.length?dataStatusText(L.contractStatus):'—',L&&!L.contractStatus?.some(([k])=>/annul|abandon|pr[ée]liminaire/i.test(k))?'warn':'ok',L&&!L.contractStatus?.some(([k])=>/annul|abandon|pr[ée]liminaire/i.test(k))?(a.scopeAll?'aucun contrat annulé, abandonné ou en version préliminaire dans les données reçues':'aucun contrat annulé, abandonné ou en version préliminaire reçu : décoche « Limiter au périmètre Observatoire » pour les obtenir'):'tous les contrats de chaque opération sont lus (pas seulement le premier)'],
+      ['Contrats par statut',L?.contractStatus?.length?dataStatusText(L.contractStatus):'—',L&&!L.contractStatus?.some(([k])=>/annul|abandon|pr[ée]liminaire/i.test(k))?'warn':'ok',L&&!L.contractStatus?.some(([k])=>/annul|abandon|pr[ée]liminaire/i.test(k))?(a.scopeAll?'aucun contrat annulé, abandonné ou en version préliminaire dans les données reçues':'aucun contrat annulé, abandonné ou en version préliminaire reçu : décoche « Limiter au périmètre Observatoire » pour les obtenir'):'tous les contrats de chaque opération sont lus (pas seulement le premier)'],
       ['Slides aux mêmes filtres',`${a.groups} combinaison(s) pour ${a.rows.length} slide(s)`,a.mismatch.length?'bad':'ok',a.mismatch.length?`${a.mismatch.length} combinaison(s) avec des périmètres différents`:'même combinaison ⇒ même périmètre (empreinte identique)']];
     m.innerHTML=`<section class="perim-card"><header><div><h2>Contrôle du périmètre</h2><p>Chaque slide part des mêmes opérations pour une même combinaison de filtres. Les opérations non représentées sont comptées, jamais écartées en silence.</p></div><button type="button" class="data-close" data-perim-close="1" aria-label="Fermer">×</button></header>
       <table class="perim-checks">${checks.map(([k,v,l,d])=>`<tr class="is-${l}"><th>${l==='ok'?'✓':l==='warn'?'⚠':'✕'} ${esc(k)}</th><td><b>${esc(v)}</b>${d?`<small>${esc(d)}</small>`:''}</td></tr>`).join('')}</table>
