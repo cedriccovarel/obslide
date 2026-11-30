@@ -2075,3 +2075,28 @@ body.presentation-mode .global-filter-strip{display:none!important}
 .data-paste-note{margin:6px 0 0;font-size:12px;color:#526c61}
 .list-paste{margin-top:8px}.list-paste summary{cursor:pointer;font-size:13px;font-weight:600;color:#22825a}
 .list-paste textarea,.bilan-paste textarea{width:100%;font:12px/1.4 ui-monospace,Menlo,monospace}
+/* V29.27.0 — périmètre : empreinte, couverture, panneau de contrôle */
+.slide-filter-count .perim-fp{display:block;font-style:normal;font:600 10px/1.2 ui-monospace,Menlo,monospace;color:#526c61;letter-spacing:.04em}
+.slide-perim-check{border:1px solid #b9d4c5;background:#eef7f1;color:#155c3d;border-radius:999px;padding:5px 10px;font:600 12px system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+.slide-perim-check.is-warn{border-color:#e3c48f;background:#fdf4e3;color:#8a4b0f}
+.perim-modal{position:fixed;inset:0;z-index:2000;background:rgba(10,30,22,.45);display:grid;place-items:center;padding:16px}
+.perim-modal[hidden]{display:none}
+.perim-card{width:min(1100px,100%);max-height:90vh;overflow:auto;background:#fff;border-radius:12px;padding:20px 24px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.perim-card header{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+.perim-card h2{margin:0 0 4px;font-size:20px;color:#123b30}.perim-card header p{margin:0;color:#526c61;font-size:13px;max-width:70ch}
+.perim-checks,.perim-table{width:100%;border-collapse:collapse;margin-top:14px;font-size:13px}
+.perim-checks th{text-align:left;width:38%;padding:7px 8px;font-weight:600;border-bottom:1px solid #e3ece7}
+.perim-checks td{padding:7px 8px;border-bottom:1px solid #e3ece7}.perim-checks td small{display:block;color:#526c61}
+.perim-checks tr.is-ok th{color:#155c3d}.perim-checks tr.is-warn th{color:#8a4b0f}.perim-checks tr.is-bad th{color:#b3261e}
+.perim-table th,.perim-table td{padding:6px 8px;border-bottom:1px solid #e3ece7;text-align:left;vertical-align:top}
+.perim-table th{background:#f2f7f4;font-weight:600}.perim-table .r{text-align:right;font-variant-numeric:tabular-nums}
+.perim-table td.is-warn{color:#8a4b0f}.perim-table td.is-ok{color:#155c3d}.perim-table tr.is-bad td{background:#fbe9e7}
+.perim-group{display:inline-grid;place-items:center;min-width:20px;height:20px;border-radius:4px;background:#123b30;color:#fff;font:700 11px system-ui;margin-right:4px}
+.perim-table code{font:600 12px ui-monospace,Menlo,monospace}.perim-table .link{background:none;border:0;padding:0;color:#22825a;font:600 13px system-ui;cursor:pointer;text-align:left}
+.perim-note{margin:10px 0 0;color:#526c61;font-size:12px}
+.slide-scope-strip{display:grid;gap:3px;margin:8px 0 0;padding:8px 12px;border:1px solid #d5e4dc;border-radius:8px;background:#f7fbf8;font-size:12.5px;color:#22362d}
+.slide-scope-strip .k{display:inline-block;min-width:150px;font-weight:700;color:#123b30}
+.slide-scope-strip .is-ok{color:#155c3d}.slide-scope-strip .is-warn,.slide-scope-strip .warn{color:#8a4b0f}
+.slide-scope-strip .link{background:none;border:0;padding:0 0 0 8px;color:#22825a;font:600 12px system-ui;cursor:pointer;text-decoration:underline}
+.perim-table td small{display:block;color:#526c61;font-size:11.5px}
+.slide-filter-count{white-space:nowrap}
