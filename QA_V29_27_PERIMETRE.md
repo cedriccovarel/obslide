@@ -49,3 +49,10 @@ En « Année de création », réglage « Statut des contrats créés » : Tous 
 - Colonnes par référentiel empilées depuis le pied : soldées = teinte foncée du référentiel (evoDark, 55 %), en cours = teinte pleine, version préliminaire = hachures 45° de la couleur, annulées / abandonnées = gris uni (#b8c0c3). Soldé = statut du contrat le plus récent contenant « sold » (o.contractSold).
 - Légende sur une ligne continue (référentiels | 4 états) ; export PNG : légende repliée sur 2 lignes si besoin.
 - Excel TotalRecoll : 6 081 opérations datées = 1 972 soldées + 3 226 en cours + 50 préliminaires + 833 annulées / abandonnées.
+
+## V29.31.0 — « Évolution des opérations » : effectifs dans les barres, années et référentiels au choix
+- Effectif de chaque partie (soldées, en cours, préliminaire, annulées / abandonnées) écrit dans la barre quand la place le permet (hauteur ≥ police + 3 px, largeur suffisante), sinon seul le total au-dessus ; chiffre blanc sur fond foncé, encre foncée liserée de blanc sur fond clair ou hachuré (evoLight, luminance) ; police agrandie quand les barres sont larges.
+- Barres plus larges (64 px max, 120 px avec un seul référentiel ; export 70 / 130).
+- « Années affichées » : regrouper les années antérieures à une année choisie (colonne « Avant 2020 », effectifs et statuts additionnés) ; cases à cocher par année (state.evolution.hiddenYears, attribut data-evolution-show-year — data-evolution-year était déjà pris par l'éditeur du tableau). Total, statuts, graphique et export suivent ; bandeau « (années sélectionnées) ».
+- « Référentiel affiché » : un référentiel seul (state.evolution.solo, conservé au recalcul des données) ou tous.
+- Excel TotalRecoll, regroupement avant 2020 et 2026 masquée : 5 387 opérations, 68 chiffres dans les barres ; export PNG vérifié.
