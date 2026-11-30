@@ -580,6 +580,18 @@ const MAP_GEOJSON_URLS = [
   ].map(([key, type, label, settings]) => ({ key, type, label, settings, family: legacyGroups[type] }));
   TEMPLATE_CATALOG.push(...catalogPresets);
 
+  // V29.29 : « Évolution des certifications » sans bilan Excel — feuilles annuelles calculées sur le périmètre de la slide
+  const certBookCache = new WeakMap();
+  function bilanBookFor(type) {
+    const m = state[type], src = m?.bilan?.source;
+    if (type !== 'certEvolution' || !m?.bilan?.enabled) return state.bilanWorkbook;
+    const hasSheet = !!state.bilanWorkbook?.sheets?.['Décisions annuelles']?.rows?.length;
+    if (src === 'bilan' || (!src && hasSheet)) return state.bilanWorkbook;
+    const per = dataPerimeter(m); if (!per?.ops?.length) return null;
+    let book = certBookCache.get(per);
+    if (!book) { book = focused.certAnnualBook(focused.rowsOf(per.ops, dataRuntime.anonymized)); certBookCache.set(per, book); }
+    return book;
+  }
   function activeBilanSlide() {
     const type = tabType(activeTab);
     return bilan.usesWorkbook(type, state[type]);
@@ -2630,9 +2642,10 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
 
   function dataRenderSlideFilterToolbar(){
     if(!slideFilterToolbar)return;
-    const connectedFilterBar = activeBilanSlide()
+    const derivedBook = activeBilanSlide() ? bilanBookFor(tabType(activeTab)) : null;
+    const connectedFilterBar = activeBilanSlide() && !derivedBook?.derived
       ? '<div class="slide-filter-scope"><strong>Source de la slide : bilan Excel</strong> · Périmètre du classeur importé</div>'
-      : dataRenderSlideFilterBar();
+      : (dataRenderSlideFilterBar() || '') + (derivedBook?.derived ? `<div class="slide-filter-scope"><strong>Source de la slide : données chargées</strong> · calcul Obslide sur le périmètre filtré : ${frSmart(derivedBook.stats.contracts)} contrats, dont ${frSmart(derivedBook.stats.dated)} soldés avec décision datée et ${frSmart(derivedBook.stats.active)} soldés ou en cours${derivedBook.stats.noNumber?` · ${frSmart(derivedBook.stats.noNumber)} lignes sans numéro de contrat exclues`:''}</div>` : '');
     // V29.27 : bandeau « données de cette slide » sous la barre de filtres (slides calculées depuis les opérations)
     const t=tabType(activeTab),m=state[t];
     const strip=!activeBilanSlide()&&dataRuntime.connected&&m&&!isBlankTab(activeTab)&&DATA_CONNECTED_TYPES.includes(t)?(()=>{const per=dataPerimeter(m);return dataSlideScopeStrip(t,m,per,dataCoverage(t,m,per));})():'';
@@ -2994,7 +3007,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if (tabType(activeTab) === 'requirements') controls.innerHTML = window.OBSRequirementsSlides.controls(state.requirements);
     const type = tabType(activeTab);
     if (bilan.TYPES.includes(type)) {
-      const bilanControls = bilan.controls(type, state[type], state.bilanWorkbook, { field, selectField, toggleField, esc });
+      const bilanControls = bilan.controls(type, state[type], bilanBookFor(type), { field, selectField, toggleField, esc });
       if (activeBilanSlide()) controls.innerHTML = bilanControls;
       else controls.insertAdjacentHTML('afterbegin', bilanControls);
     }
@@ -3039,7 +3052,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const isFocused = focused.supported(type);
     if (isFocused) slide.innerHTML = renderFocused(type, state[type]);
     const fromBilan = activeBilanSlide();
-    if (fromBilan) slide.innerHTML = bilan.html(tabType(activeTab), state[tabType(activeTab)], state.bilanWorkbook, { esc, head });
+    if (fromBilan) slide.innerHTML = bilan.html(tabType(activeTab), state[tabType(activeTab)], bilanBookFor(tabType(activeTab)), { esc, head });
     dataRenderSlideFilterToolbar();
     // V29.10 : la couverture n'a ni logo ni mention « Confidentiel » (le bandeau porte déjà le logo).
     if (!isFocused && !['cover','nexityMap','nexityPodium','carbonDistribution','requirements'].includes(tabType(activeTab))) slide.innerHTML += renderGlobalSlideBranding(true);

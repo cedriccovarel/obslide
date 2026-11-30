@@ -715,5 +715,39 @@
     return out + '</svg>';
   }
 
-  window.OBSFocusedSlides = { definitions, defaults, supported, controls, svg, rowsOf, analyze, distribution };
+  // V29.29 : feuilles annuelles du bilan (Décisions / Créations annuelles, détail par famille) recalculées depuis les données
+  // chargées, pour « Évolution des certifications » sans bilan Excel. Mêmes règles que les vues de certification ci-dessus :
+  // contrat = numéro unique ; décisions = contrats soldés avec date de décision ; créations = contrats soldés ou en cours,
+  // par année de création de l'affaire ; une famille compte un contrat dès qu'une valeur y est renseignée (≠ label délivré).
+  const CERT_FAMILIES = [
+    ['BEE+', c => labelValues(c, 'Bee')], ['BBCA', c => labelValues(c, 'Bbca')], ['Biosourcé', c => labelValues(c, 'Bio')], ['Effinergie', c => labelValues(c, 'Eff')],
+    ...[['IC Énergie', 'Niveau IC Énergie'], ['IC Construction', 'Niveau IC Construction'], ['Cep', 'Niveau Cep'], ['Cep,nr', 'Niveau Cep,nr'], ['Bbio', 'Niveau Bbio']]
+      .map(([name, alias]) => [name, c => unique(c.items.flatMap(row => split(row.get(alias))))])
+  ];
+  function certAnnualBook(rows) {
+    const contracts = contractsOf(rows), names = CERT_FAMILIES.map(f => f[0]);
+    const dated = contracts.filter(c => isEligible(c, 'dated')), active = contracts.filter(c => isEligible(c, 'active'));
+    const annual = (list, key, nr) => {
+      const years = [...groupBy(list, key)].sort((a, b) => inOrder(String(a[0]), String(b[0])));
+      const out = years.map(([year, cs]) => [String(year), cs.length, ...CERT_FAMILIES.map(([, values]) => cs.filter(c => values(c).length).length)]);
+      const missing = list.filter(c => !key(c)).length; if (nr && missing) out.push(['N.R.', missing, ...names.map(() => 0)]);
+      return { header: ['Année', 'Contrats', ...names], rows: out };
+    };
+    const sheets = { 'Décisions annuelles': annual(dated, c => c.decision, false), 'Créations annuelles': annual(active, c => c.year, true) };
+    const yearsD = sheets['Décisions annuelles'].rows.map(r => r[0]), yearsC = sheets['Créations annuelles'].rows.map(r => r[0]).filter(y => /^\d{4}$/.test(y));
+    for (const [name, values] of CERT_FAMILIES) {
+      const levels = new Map();
+      const add = (c, col) => { for (const v of unique(values(c))) { const k = norm(v); if (!levels.has(k)) levels.set(k, { label: v, n: new Map() }); const m = levels.get(k).n; m.set(col, (m.get(col) || 0) + 1); } };
+      for (const c of active) { add(c, 'P'); if (c.year) add(c, 'Création ' + c.year); }
+      for (const c of dated) { add(c, 'S'); add(c, 'Décision ' + c.decision); }
+      const cols = [...yearsC.map(y => 'Création ' + y), ...yearsD.map(y => 'Décision ' + y)];
+      sheets[name] = { header: ['Niveau / mention', 'Portefeuille', 'Soldés datés', ...cols],
+        rows: [...levels.values()].sort((a, b) => (b.n.get('P') || 0) - (a.n.get('P') || 0) || inOrder(a.label, b.label))
+          .map(l => [l.label, l.n.get('P') || 0, l.n.get('S') || 0, ...cols.map(k => l.n.get(k) || 0)]) };
+    }
+    return { name: 'Données chargées (calcul Obslide)', derived: true, sheets,
+      stats: { contracts: contracts.length, dated: dated.length, active: active.length, noNumber: rows.filter(row => !row.contractId).length } };
+  }
+
+  window.OBSFocusedSlides = { definitions, defaults, supported, controls, svg, rowsOf, analyze, distribution, certAnnualBook };
 })();

@@ -245,11 +245,14 @@
     const p = key => `${type}.bilan.${key}`;
     const select = (label, key, values) => selectField(label, p(key), choices(values));
     const toggle = (label, key) => toggleField(label, p(key));
-    let content = VARIANTS.includes(type) ? toggle('Utiliser le bilan Excel', 'enabled') : '';
+    let content = VARIANTS.includes(type) ? toggle(type === 'certEvolution' ? 'Graphique annuel par label (barres, courbes, tableau)' : 'Utiliser le bilan Excel', 'enabled') : '';
     const paste = SHEETS_FOR[type] ? sheetPasteControls(type, c, book, h) : '';
     if (!usesWorkbook(type, model)) return `<div class="control-section"><h3>Source de la diapositive</h3>${content}</div>${paste}`;
     if (ownData(type)) return annulControls(type, c, h) + textControls(type, c, book, h);
-    content += book ? `<p class="help">Classeur : ${esc(book.name)}</p>` : '<p class="help">Utilise « Importer le bilan Excel » pour charger les données.</p>';
+    // V29.29 : « Évolution des certifications » peut se calculer depuis les données chargées (sans bilan Excel)
+    if (type === 'certEvolution') content += select('Source des chiffres', 'source', [['data', 'Données chargées (Observatoire ou Excel des contrats)'], ['bilan', 'Bilan Excel importé']]);
+    content += book?.derived ? `<p class="help">Calcul Obslide sur le périmètre de la slide : ${esc(String(book.stats.contracts))} contrats, dont ${esc(String(book.stats.dated))} soldés avec décision datée et ${esc(String(book.stats.active))} soldés ou en cours.</p>`
+      : book ? `<p class="help">Classeur : ${esc(book.name)}</p>` : '<p class="help">Utilise « Importer le bilan Excel » pour charger les données.</p>';
     const page = () => field('Page du tableau', p('page'), 'number', { min: 1, step: 1 });
     if (type === 'bilanSummary') {
       content += select('Présentation', 'layout', [['highlights', 'Chiffres clés mis en avant'], ['cards', 'Cartes par thème'], ['table', 'Tableaux de synthèse']]);
@@ -604,7 +607,8 @@
       series = page.items.map(r => ({ name: r[0], values: indices.map((i, j) => i < 0 ? null : valueFor(r[i], categories[j])) }));
       extra = pageNote(page);
     } else {
-      const source = share && !decision ? new Map(rows(book, 'Parts annuelles').map(r => [r[0], r])) : null;
+      const partsRows = rows(book, 'Parts annuelles');
+      const source = share && !decision && partsRows.length ? new Map(partsRows.map(r => [r[0], r])) : null;
       const columns = c.series === 'contracts' ? [1] : (c.series === 'levels' ? [6, 7, 8, 9, 10] : [2, 3, 4, 5])
         .filter(col => c.seriesVisible?.[`s${col - 2}`] !== false);
       series = columns.map(col => ({ name: header(book, sheet)[col], values: dated.map(r =>
@@ -620,7 +624,8 @@
     return {
       subtitle: `${population} · année de ${decision ? 'décision' : 'création'} · ${share ? 'part annuelle' : 'effectifs'}`,
       body: band(h, [[population, fmt(total(annual, 1))]]) + body,
-      note: (decision ? 'Date de décision AG, puis AI si AG est vide. ' : '') +
+      note: (book.derived ? 'Calcul Obslide sur les données chargées (périmètre et filtres de la slide) : contrats uniques par numéro ; famille comptée dès qu’une valeur est renseignée. ' : '') +
+        (decision ? (book.derived ? 'Date de décision de certification (sinon date de décision CD). ' : 'Date de décision AG, puis AI si AG est vide. ') : '') +
         (missing ? `${fmt(missing[1])} contrats sans année de création. ` : '') +
         '2026 potentiellement incomplète. Champ renseigné ≠ label délivré.' + extra
     };
