@@ -2102,7 +2102,16 @@ body.presentation-mode .global-filter-strip{display:none!important}
 .slide-filter-count{white-space:nowrap}
 /* V29.28.0 — Évolution : part en version préliminaire / annulée-abandonnée */
 .evolution-legend .evo-swatch-prelim{background:repeating-linear-gradient(45deg,#526c61 0 3px,#fff 3px 6px)!important;border:1px solid #b9c9c2}
-.evolution-legend .evo-swatch-cancel{background:#eceff0 repeating-linear-gradient(45deg,transparent 0 3px,#8a969a 3px 4px),repeating-linear-gradient(-45deg,transparent 0 3px,#8a969a 3px 4px)!important;border:1px solid #b9c9c2}
+.evolution-legend .evo-swatch-cancel{background:#b8c0c3!important;border:1px solid #a3adb0}
+.evolution-legend .evo-swatch-sold{background:#2c4a3e!important}
+.evolution-legend .evo-swatch-run{background:#4f8a72!important}
+.evolution-legend .evo-legend-sep{width:1px;align-self:stretch;background:#cfdcd6;margin:0 4px}
+/* V29.30 : encart « Total période » réduit à un bandeau sur une ligne */
+.evolution-kpi-strip{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;padding:9px 18px;border:1px solid #d6e3de;border-radius:14px;background:linear-gradient(180deg,#ffffff 0%,#f6faf8 100%);flex:0 0 auto}
+.evolution-kpi-strip-label{font-size:12px;font-weight:900;letter-spacing:.05em;text-transform:uppercase;color:#5d7476}
+.evolution-kpi-strip strong{font-size:24px;line-height:1;font-weight:900;color:#06402B}
+.evolution-kpi-strip-note{font-size:13px;line-height:1.3;color:#33575a;font-weight:700}
+.evolution-slide .evolution-dashboard-centered{gap:14px!important}
 /* V29.28.1 — compléments manuels */
 .fill-card{width:min(1200px,100%)}
 .fill-bar{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:13px;color:#526c61}
@@ -2112,3 +2121,5 @@ body.presentation-mode .global-filter-strip{display:none!important}
 .fill-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:12px}.fill-actions .help{margin:0 auto 0 0;color:#b3261e}
 .slide-scope-strip .is-manual{color:#3778a5;font-weight:600}
 .slide-scope-strip .fill-open{margin-left:8px}
+.evolution-legend.evolution-legend-grid.evolution-legend-inline{display:flex!important;flex-wrap:wrap!important;gap:6px 18px!important;grid-template-columns:none!important}
+.evolution-legend.evolution-legend-inline .evo-legend-sep{height:14px;align-self:center}

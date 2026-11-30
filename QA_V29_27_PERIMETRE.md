@@ -43,3 +43,9 @@ En « Année de création », réglage « Statut des contrats créés » : Tous 
 - Calcul (OBSFocusedSlides.certAnnualBook, sur le périmètre et les filtres de la slide) : contrat = numéro unique ; décisions = soldés avec date de décision de certification (sinon date CD) ; créations = soldés ou en cours par année de création de l'affaire ; une famille (BEE+, BBCA, Biosourcé, Effinergie, IC Énergie, IC Construction, Cep, Cep,nr, Bbio) compte un contrat dès qu'une valeur est renseignée ; détail par famille = colonnes « Création AAAA » / « Décision AAAA ». Toutes les vues du bilan fonctionnent (courbes, barres, tableau, labels, niveaux, détail, part annuelle).
 - Bandeau : filtres de la slide + « Source de la slide : données chargées … » au lieu de « bilan Excel ».
 - Excel TotalRecoll (6 902 lignes) : 6 082 contrats, 1 970 soldés avec décision datée, 5 199 soldés ou en cours, 11 sans année de création. Non-régression : import du bilan (imp26) et collages (paste26e) inchangés.
+
+## V29.30.0 — « Évolution des opérations », barres « en distinguant » plus lisibles
+- Encart « Total période » réduit à un bandeau d'une ligne (total + soldées · en cours · version préliminaire · annulées / abandonnées · sans année), ou masqué (menu « Encart Total période ») ; le graphique récupère la hauteur, aussi à l'export PNG.
+- Colonnes par référentiel empilées depuis le pied : soldées = teinte foncée du référentiel (evoDark, 55 %), en cours = teinte pleine, version préliminaire = hachures 45° de la couleur, annulées / abandonnées = gris uni (#b8c0c3). Soldé = statut du contrat le plus récent contenant « sold » (o.contractSold).
+- Légende sur une ligne continue (référentiels | 4 états) ; export PNG : légende repliée sur 2 lignes si besoin.
+- Excel TotalRecoll : 6 081 opérations datées = 1 972 soldées + 3 226 en cours + 50 préliminaires + 833 annulées / abandonnées.
