@@ -2233,3 +2233,6 @@ body.presentation-mode .tab-dup{display:none!important}
 .catalog-selection{display:flex;flex-wrap:wrap;gap:6px;max-height:72px;overflow:auto}
 .catalog-chip{display:inline-flex;align-items:center;gap:4px;background:#eef6f1;border:1px solid #c7d9cf;border-radius:999px;padding:2px 4px 2px 10px;font-size:12.5px;font-weight:700;color:#164b37}
 .catalog-chip button{border:0;background:none;cursor:pointer;font-size:15px;line-height:1;color:#6b7b74}
+
+/* V29.34.2 — indicateurs carbone sans valeur dans le périmètre filtré : le message masque les chiffres précédents */
+.carbon-missing{position:absolute;inset:60px 16px 16px;background:#fff;display:flex;align-items:center;justify-content:center;text-align:center;font-size:20px;font-weight:700;color:#5b6b65;padding:30px;z-index:2}

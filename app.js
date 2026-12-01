@@ -3713,6 +3713,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
 
   function renderDpeSlide() {
     const data = dpeSummaryState();
+    // V29.34.2 : base connectée avec des DPE mais aucun dans le périmètre filtré → message au lieu des valeurs précédentes
+    if (dataRuntime.connected && state.dpe?.dataMissing) return `${head(state.dpe.title, state.dpe.subtitle)}<div class="an-empty an-empty-page">Aucune valeur DPE dans les opérations de ce périmètre (filtres de la slide).</div>`;
     return `
       ${head(state.dpe.title, state.dpe.subtitle)}
       <div class="dpe-dashboard">
@@ -4004,6 +4006,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     return `soit environ ${fr(1/r,2)} fois plus`;
   }
 
+  // V29.34.2 : données connectées sans valeur IC dans le périmètre filtré → message (avant : les valeurs précédentes ou par défaut restaient affichées)
+  function carbonMissing(k) { return dataRuntime.connected && state.carbon?.dataMissing?.[k] ? `<div class="carbon-missing">Aucune valeur IC ${k === 'energy' ? 'Énergie' : 'Construction'} dans les opérations de ce périmètre (filtres de la slide).</div>` : ''; }
   function renderCarbonSlide() {
     const c = state.carbon;
     const eScale = carbonScale(c.energyMaxAvg), cScale = carbonScale(c.constructionMaxAvg);
@@ -4018,6 +4022,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
         </div>
         ${carbonGauge(c.energyAvg, c.energyMaxAvg, eScale, energyThresholds)}
         <div class="carbon-explainer"><b>Lecture :</b> l’IC max moyen permettait ${fr(c.energyMaxAvg)} kg éq CO₂/m². La moyenne observée est de ${fr(c.energyAvg)} kg éq CO₂/m², ${ratioText(c.energyAvg,c.energyMaxAvg)}.</div>
+        ${carbonMissing('energy')}
       </section>
       <section class="card construction-card">
         ${cardTab('IC CONSTRUCTION', '▥')}
@@ -4027,6 +4032,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
         </div>
         ${carbonGauge(c.constructionAvg, c.constructionMaxAvg, cScale, constructionThresholds)}
         <div class="carbon-explainer"><b>Lecture :</b> l’IC max moyen permettait ${fr(c.constructionMaxAvg)} kg éq CO₂/m². La moyenne observée est de ${fr(c.constructionAvg)} kg éq CO₂/m², ${ratioText(c.constructionAvg,c.constructionMaxAvg)}.</div>
+        ${carbonMissing('construction')}
       </section>
       <div class="footer-note">
         <div class="round-icon">♧</div>
@@ -6725,7 +6731,10 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       return;
     }
 
-    if (tabType(activeTab) === 'dpe') {
+    if (tabType(activeTab) === 'dpe' && dataRuntime.connected && state.dpe?.dataMissing) {
+      cHeader(ctx, state.dpe.title, state.dpe.subtitle);
+      ct(ctx, 'Aucune valeur DPE dans les opérations de ce périmètre (filtres de la slide).', 800, 470, 22, 700, EXPORT_MUTED, 'center', 'middle');
+    } else if (tabType(activeTab) === 'dpe') {
       const data = dpeSummaryState();
       cHeader(ctx, state.dpe.title, state.dpe.subtitle);
       cDpePeriodCard(ctx, 36, 182, 738, 470, data.before.label || 'Avant travaux', {
@@ -6790,11 +6799,12 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       const eScale = carbonScale(c.energyMaxAvg), cScale = carbonScale(c.constructionMaxAvg);
       const thresholds = carbonThresholds(c, '');
       const cards = [
-        {x:55,title:'IC ÉNERGIE',avg:c.energyAvg,max:c.energyMaxAvg,scale:eScale,thresholds:carbonThresholds(c, 'Energy')},
-        {x:855,title:'IC CONSTRUCTION',avg:c.constructionAvg,max:c.constructionMaxAvg,scale:cScale,thresholds}
+        {x:55,title:'IC ÉNERGIE',avg:c.energyAvg,max:c.energyMaxAvg,scale:eScale,thresholds:carbonThresholds(c, 'Energy'),missing:dataRuntime.connected&&c.dataMissing?.energy},
+        {x:855,title:'IC CONSTRUCTION',avg:c.constructionAvg,max:c.constructionMaxAvg,scale:cScale,thresholds,missing:dataRuntime.connected&&c.dataMissing?.construction}
       ];
       cards.forEach(card => {
         cCard(ctx, card.x, 245, 690, 510, card.title, card.title.includes('CONSTRUCTION')?'▥':'♧');
+        if (card.missing) { cwrap(ctx, `Aucune valeur ${card.title.replace('IC ','IC ').toLowerCase().replace('ic','IC')} dans les opérations de ce périmètre (filtres de la slide).`, card.x+45, 480, 600, 20, 700, EXPORT_MUTED, 1.3, 3); return; }
         cr(ctx, card.x+25, 292, 640, 105, 12, '#f4f8f6');
         ct(ctx, 'IC MOYEN', card.x+180, 322, 12, 900, EXPORT_TEXT, 'center');
         ct(ctx, fr(card.avg), card.x+180, 365, 36, 900, EXPORT_TEAL, 'center');
@@ -8038,7 +8048,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     else if(type==='cityList'){const c=dataAggregateCities(ops,dataRuntime.anonymized);model.items=c.items;model.missing=c.missing;model.merged=c.merged;model.page=1;}
     else if(type==='communeMap'){const c=dataAggregateCommunes(ops,dataRuntime.anonymized);model.items=c.items;model.missing=c.missing;model.merged=c.merged;}
     else if(type==='moaList')model.items=dataAggregateMoa(ops);
-    else if(ANALYTICS_TYPES.includes(type))window.OBSAnalytics.aggregate(type,ops,model,{dataNumber,tags:dataAggregateTags,anonymized:!!dataRuntime.anonymized});
+    else if(ANALYTICS_TYPES.includes(type))window.OBSAnalytics.aggregate(type,ops,model,{dataNumber,tags:dataAggregateTags,anonymized:!!dataRuntime.anonymized,allOps:dataRuntime.operations});
     else if(type==='stakeholderSplit')model.items=dataAggregateNamed(ops,o=>o.moaType||'Non précisé').map(x=>({name:x.name,value:x.value}));
     else if(type==='mentionList'){model.items=dataAggregateTags(ops,'mention');model.connectedTotals={dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}
     else if(type==='performanceList'){model.items=dataAggregateTags(ops,'performance');model.connectedTotals={dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}
@@ -8048,8 +8058,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     else if(type==='ecsMatrix'){const a=dataAggregateMatrix(ops,'ecsBefore','ecsAfter');model.vectors=a.vectors;model.values=a.values;}
     else if(type==='equipments'){model.heat=dataPercentItems(ops,'heatingModeAfter').length?dataPercentItems(ops,'heatingModeAfter'):dataPercentItems(ops,'heatingAfter');model.ecs=dataPercentItems(ops,'ecs').length?dataPercentItems(ops,'ecs'):dataPercentItems(ops,'ecsAfter');model.cooling=dataPercentItems(ops,'cooling');model.ventilation=dataPercentItems(ops,'ventilation');const mm=model.metrics||{};[['bbioInitial',DATA_FIELD_ALIASES.bbio],['bbioMax',DATA_FIELD_ALIASES.bbioMax],['cep',DATA_FIELD_ALIASES.cep],['cepMax',DATA_FIELD_ALIASES.cepMax],['ubatInitial',DATA_FIELD_ALIASES.ubatBefore],['ubat',DATA_FIELD_ALIASES.ubatAfter],['dh',DATA_FIELD_ALIASES.dh],['dhMax',DATA_FIELD_ALIASES.dhMax],['tic',DATA_FIELD_ALIASES.tic],['ticRef',DATA_FIELD_ALIASES.ticRef]].forEach(([k,a])=>{const v=dataMeanFromRows(ops,a);if(v!==null)mm[k]=v;});mm.bbioGain=Math.max(0,(mm.bbioMax||0)-(mm.bbioInitial||0));mm.cepGain=Math.max(0,(mm.cepMax||0)-(mm.cep||0));model.metrics=mm;}
     else if(type==='envelope'){model.mode=dataPercentItems(ops,'structure');model.roof=dataPercentItems(ops,'roofInsulation');model.facade=dataPercentItems(ops,'wallInsulation');model.floor=dataPercentItems(ops,'floorInsulation');const wm=dataPercentItems(ops,'windowMaterial');model.windows=wm;const rr=dataMeanFromRows(ops,DATA_FIELD_ALIASES.roofR),rf=dataMeanFromRows(ops,DATA_FIELD_ALIASES.wallR),fl=dataMeanFromRows(ops,DATA_FIELD_ALIASES.floorR);if(rr!==null)model.r.roof=rr;if(rf!==null)model.r.facade=rf;if(fl!==null)model.r.floor=fl;}
-    else if(type==='carbon'){const e=dataMeanFromRows(ops,DATA_FIELD_ALIASES.icEnergy),em=dataMeanFromRows(ops,DATA_FIELD_ALIASES.icEnergyMax),c=dataMeanFromRows(ops,DATA_FIELD_ALIASES.icConstruction),cm=dataMeanFromRows(ops,DATA_FIELD_ALIASES.icConstructionMax);if(e!==null)model.energyAvg=e;if(em!==null)model.energyMaxAvg=em;if(c!==null)model.constructionAvg=c;if(cm!==null)model.constructionMaxAvg=cm;}
-    else if(type==='dpe'){const eb=dataMeanFromRows(ops,DATA_FIELD_ALIASES.cepBefore),ea=dataMeanFromRows(ops,DATA_FIELD_ALIASES.cepAfter),esb=dataDpeMeanScore(ops,DATA_FIELD_ALIASES.dpeEnergyBefore),esa=dataDpeMeanScore(ops,DATA_FIELD_ALIASES.dpeEnergyAfter),gsb=dataDpeMeanScore(ops,DATA_FIELD_ALIASES.dpeGesBefore),gsa=dataDpeMeanScore(ops,DATA_FIELD_ALIASES.dpeGesAfter);if(eb!==null)model.before.energy=eb;if(ea!==null)model.after.energy=ea;if(esb!==null)model.before.energyScore=esb;if(esa!==null)model.after.energyScore=esa;if(gsb!==null)model.before.gesScore=gsb;if(gsa!==null)model.after.gesScore=gsa;}
+    else if(type==='carbon'){const e=dataMeanFromRows(ops,DATA_FIELD_ALIASES.icEnergy),em=dataMeanFromRows(ops,DATA_FIELD_ALIASES.icEnergyMax),c=dataMeanFromRows(ops,DATA_FIELD_ALIASES.icConstruction),cm=dataMeanFromRows(ops,DATA_FIELD_ALIASES.icConstructionMax);if(e!==null)model.energyAvg=e;if(em!==null)model.energyMaxAvg=em;if(c!==null)model.constructionAvg=c;if(cm!==null)model.constructionMaxAvg=cm;const base=dataApplyLaunchScope(dataRuntime.operations),has=al=>dataMeanFromRows(base,al)!==null;model.dataMissing={energy:(e===null&&has(DATA_FIELD_ALIASES.icEnergy))||(em===null&&has(DATA_FIELD_ALIASES.icEnergyMax)),construction:(c===null&&has(DATA_FIELD_ALIASES.icConstruction))||(cm===null&&has(DATA_FIELD_ALIASES.icConstructionMax))};}
+    else if(type==='dpe'){const eb=dataMeanFromRows(ops,DATA_FIELD_ALIASES.cepBefore),ea=dataMeanFromRows(ops,DATA_FIELD_ALIASES.cepAfter),esb=dataDpeMeanScore(ops,DATA_FIELD_ALIASES.dpeEnergyBefore),esa=dataDpeMeanScore(ops,DATA_FIELD_ALIASES.dpeEnergyAfter),gsb=dataDpeMeanScore(ops,DATA_FIELD_ALIASES.dpeGesBefore),gsa=dataDpeMeanScore(ops,DATA_FIELD_ALIASES.dpeGesAfter);if(eb!==null)model.before.energy=eb;if(ea!==null)model.after.energy=ea;if(esb!==null)model.before.energyScore=esb;if(esa!==null)model.after.energyScore=esa;if(gsb!==null)model.before.gesScore=gsb;if(gsa!==null)model.after.gesScore=gsa;const base=dataApplyLaunchScope(dataRuntime.operations),inBase=[DATA_FIELD_ALIASES.cepBefore,DATA_FIELD_ALIASES.cepAfter].some(al=>dataMeanFromRows(base,al)!==null)||[DATA_FIELD_ALIASES.dpeEnergyBefore,DATA_FIELD_ALIASES.dpeEnergyAfter,DATA_FIELD_ALIASES.dpeGesBefore,DATA_FIELD_ALIASES.dpeGesAfter].some(al=>dataDpeMeanScore(base,al)!==null);model.dataMissing=inBase&&[eb,ea,esb,esa,gsb,gsa].every(v=>v===null);}
   }
   const dataHasTagCache=new WeakMap();
   function dataHasTag(o,kind){let c=dataHasTagCache.get(o);if(!c){c={};dataHasTagCache.set(o,c);}if(!(kind in c))c[kind]=dataAggregateTags([o],kind).length>0;return c[kind];}

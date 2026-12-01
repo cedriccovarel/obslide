@@ -109,11 +109,17 @@ function records(ops,h){
     REC.set(o,{anon,r:rec}); return rec;
   });
 }
-function aggregate(type,ops,model,h){ const R=records(ops,h||{}); CACHE.set(model,R); LAST[type]=R; }
-const recsOf=(type,model)=>CACHE.get(model)||LAST[type]||null;
+// V29.34.2 : Obslide affiche une COPIE des réglages de la slide (loadTabData) : les enregistrements sont donc retrouvés par les
+// filtres de la slide (barre « Filtres de la slide active »), pas par l'objet. Avant : repli sur le dernier calcul (filtres ignorés).
+const BYFILTER=new Map();
+const stable=v=>Array.isArray(v)?'['+v.map(stable).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).sort().filter(k=>v[k]!=null).map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}':JSON.stringify(v??null);
+const fkey=model=>stable(model?.dataFilter||{});
+function aggregate(type,ops,model,h){ const R=records(ops,h||{}); if(Array.isArray(h?.allOps)) R.cut=cutoffOf(records(h.allOps,h)); // date de référence = toute la base, pas le sous-ensemble filtré
+  CACHE.set(model,R); BYFILTER.set(fkey(model),R); if(BYFILTER.size>100) BYFILTER.delete(BYFILTER.keys().next().value); LAST[type]=R; }
+const recsOf=(type,model)=>BYFILTER.get(fkey(model))||CACHE.get(model)||LAST[type]||null;
 
 /* ---------------- calculs ---------------- */
-function cutoffOf(R){ let mx=0; R.forEach(r=>{ if(r.cd&&r.cd>mx) mx=+r.cd; if(r.td&&r.td>mx) mx=+r.td; }); return mx?new Date(mx):null; }
+function cutoffOf(R){ if(R.cut!==undefined) return R.cut; let mx=0; R.forEach(r=>{ if(r.cd&&r.cd>mx) mx=+r.cd; if(r.td&&r.td>mx) mx=+r.td; }); return mx?new Date(mx):null; }
 function incompleteYear(cut){ if(!cut) return 0; const end=Date.UTC(cut.getUTCFullYear(),11,20); return +cut<end?cut.getUTCFullYear():0; }
 function itemsOf(r,model,level){
   const src=model.source==='performance'?r.p:r.m;
@@ -193,6 +199,7 @@ const esc0=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 function foot(model,C,extra=[],axisText=''){
   const ys=C.years, ex=ys.reduce((a,y)=>a+(C.panel[y]?.ex||0),0), all=ys.reduce((a,y)=>a+(C.panel[y]?.all||0),0);
   const filters=[NAT[model.nature]||NAT.all,model.includeCancelled?'annulées et abandonnées incluses':'hors annulées et abandonnées',model.includePrelim?'versions préliminaires incluses':'',
+    ...Object.entries(model.dataFilter||{}).filter(([,v])=>Array.isArray(v)).map(([k,v])=>({years:'Année',referentials:'Référentiel',mentions:'Mentions',moas:'Maître d’ouvrage',statuses:'Évaluation'}[k]||k)+' : '+(v.length>3?v.slice(0,3).join(', ')+'…':v.join(', ')||'aucun')),
     Array.isArray(model.moaFamilies)?'MOA : '+model.moaFamilies.join(', '):'',model.region?'Région : '+model.region:'',model.client?'Client : '+model.client:''].filter(Boolean).join(' · ');
   const axis=axisText||(model.axis==='certified'?'année de certification (décision CD, sinon ancienne date de décision)':'année de création de l’affaire');
   const den=model.measure==='share'&&model.unit!=='occurrences'?`Dénominateur : ${UNIT[model.unit]} du panel dont ${model.source==='performance'?'la performance':'la mention'} est renseignée (« Sans mention » compris)`:`Valeurs en nombre de ${UNIT[model.unit]}`;
