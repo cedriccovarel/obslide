@@ -245,12 +245,13 @@
     const p = key => `${type}.bilan.${key}`;
     const select = (label, key, values) => selectField(label, p(key), choices(values));
     const toggle = (label, key) => toggleField(label, p(key));
-    let content = VARIANTS.includes(type) ? toggle(type === 'certEvolution' ? 'Graphique annuel par label (barres, courbes, tableau)' : 'Utiliser le bilan Excel', 'enabled') : '';
+    let content = VARIANTS.includes(type) ? toggle(type === 'certEvolution' ? 'Graphique annuel par label (barres, courbes, tableau)' : type === 'opSize' ? 'Vues graphiques (moyenne, médiane, centiles)' : 'Utiliser le bilan Excel', 'enabled') : '';
     const paste = SHEETS_FOR[type] ? sheetPasteControls(type, c, book, h) : '';
     if (!usesWorkbook(type, model)) return `<div class="control-section"><h3>Source de la diapositive</h3>${content}</div>${paste}`;
     if (ownData(type)) return annulControls(type, c, h) + textControls(type, c, book, h);
     // V29.29 : « Évolution des certifications » peut se calculer depuis les données chargées (sans bilan Excel)
     if (type === 'certEvolution') content += select('Source des chiffres', 'source', [['data', 'Données chargées (Observatoire ou Excel des contrats)'], ['bilan', 'Bilan Excel importé']]);
+    if (type === 'opSize') content += select('Source des chiffres', 'source', [['', 'Automatique (Observatoire si connecté, sinon bilan Excel)'], ['data', 'Observatoire (pont) ou Excel des contrats'], ['bilan', 'Bilan Excel importé']]);
     content += book?.derived ? `<p class="help">Calcul Obslide sur le périmètre de la slide : ${esc(String(book.stats.contracts))} contrats, dont ${esc(String(book.stats.dated))} soldés avec décision datée et ${esc(String(book.stats.active))} soldés ou en cours.</p>`
       : book ? `<p class="help">Classeur : ${esc(book.name)}</p>` : '<p class="help">Utilise « Importer le bilan Excel » pour charger les données.</p>';
     const page = () => field('Page du tableau', p('page'), 'number', { min: 1, step: 1 });
@@ -660,6 +661,8 @@
     surfaces: { label: 'Surface tertiaire', unit: 'm²', segment: 'Tertiaire', index: 10, scope: 'opérations tertiaires', singular: 'opération tertiaire' }
   };
   const sizeSource = 'Source : bilan Excel, feuille « Taille par référentiel ». Valeurs strictement positives.';
+  // V29.33 : source réelle (pont Observatoire ou bilan Excel) affichée sous la slide
+  const sizeSourceOf = book => book?.derived ? 'Source : données de l’Observatoire (pont), opérations du périmètre de la slide. Valeurs strictement positives.' : sizeSource;
   function sizeStatistics(book, metric) {
     const row = rows(book, 'Taille par référentiel').find(values => text(values[0]).toLowerCase() === metric.segment.toLowerCase());
     return { base: number(row?.[1]), count: number(row?.[metric.index]), mean: number(row?.[metric.index + 2]), median: number(row?.[metric.index + 3]) };
@@ -675,8 +678,8 @@
           <p class="an-summary-unit">${h.esc(mean === 1 && metric.unit !== 'm²' ? metric.unit.slice(0, -1) : metric.unit)}</p>
           <p class="bilan-size-scope">Moyenne calculée sur ${fmt(count)} ${h.esc(count === 1 ? metric.singular : metric.scope)} avec une valeur renseignée.</p>
         </div>`
-      : '<p class="bilan-empty">La moyenne de ce périmètre est indisponible dans le classeur importé.</p>';
-    return { subtitle: metric.label + ' · bilan Excel', body, note: sizeSource };
+      : `<p class="bilan-empty">La moyenne de ce périmètre est indisponible ${book?.derived ? 'dans les données connectées' : 'dans le classeur importé'}.</p>`;
+    return { subtitle: metric.label + (book?.derived ? ' · Observatoire' : ' · bilan Excel'), body, note: sizeSourceOf(book) };
   }
 
   function illustratedSize(book, tertiary, h) {
@@ -701,7 +704,7 @@
       subtitle,
       body: `<div class="bilan-size-overview"><div class="bilan-size-illustration"><img src="${illustration}" alt="${h.esc(alt)}"></div>
         <div class="bilan-size-metrics">${cards}</div></div>`,
-      note: sizeSource
+      note: sizeSourceOf(book)
     };
   }
 
@@ -727,7 +730,7 @@
     }
     return {
       subtitle: `${unit} · comparaison par référentiel`, body,
-      note: 'Les statistiques utilisent les valeurs strictement positives. P50 correspond à la médiane.'
+      note: (book?.derived ? 'Source : données de l’Observatoire (pont), opérations du périmètre de la slide. ' : '') + 'Les statistiques utilisent les valeurs strictement positives. P50 correspond à la médiane.'
     };
   }
 

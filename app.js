@@ -534,7 +534,7 @@ const MAP_GEOJSON_URLS = [
   defaults.carbonDistribution = clone(window.OBSCarbonDistribution.defaults);
   // V29.19 : slides d'analyse (analytics-slides.js) — abandon, clients / familles de MOA, certifications, panier, taille, tertiaire.
   const ANALYTICS_TYPES = (window.OBSAnalytics?.TYPES || []).map(t => t.type);
-  (window.OBSAnalytics?.TYPES || []).forEach(t => { defaults[t.type] = clone(window.OBSAnalytics.defaults[t.type]); TEMPLATE_CATALOG.splice(TEMPLATE_CATALOG.length - 1, 0, {type:t.type, label:t.label}); });
+  (window.OBSAnalytics?.TYPES || []).forEach(t => { defaults[t.type] = clone(window.OBSAnalytics.defaults[t.type]); TEMPLATE_CATALOG.splice(TEMPLATE_CATALOG.length - 1, 0, {type:t.type, label:t.label, ...(t.family ? {family:t.family} : {})}); });
   const bilan = window.OBSBilan;
   bilan.TEMPLATES.forEach(template => TEMPLATE_CATALOG.splice(TEMPLATE_CATALOG.length - 1, 0, template));
   bilan.TYPES.forEach(type => {
@@ -584,6 +584,14 @@ const MAP_GEOJSON_URLS = [
   const certBookCache = new WeakMap();
   function bilanBookFor(type) {
     const m = state[type], src = m?.bilan?.source;
+    if (type === 'opSize' && m?.bilan?.enabled) {
+      // V29.33 : par défaut, données de l'Observatoire dès qu'elles sont connectées ; sinon bilan Excel importé.
+      if (src === 'bilan' || (!src && !dataRuntime.connected)) return state.bilanWorkbook;
+      const per = dataPerimeter(m); if (!per?.ops?.length) return src === 'data' ? null : state.bilanWorkbook;
+      let book = sizeBookCache.get(per);
+      if (!book) { book = sizeBookFrom(per.ops); sizeBookCache.set(per, book); }
+      return book;
+    }
     if (type !== 'certEvolution' || !m?.bilan?.enabled) return state.bilanWorkbook;
     const hasSheet = !!state.bilanWorkbook?.sheets?.['Décisions annuelles']?.rows?.length;
     if (src === 'bilan' || (!src && hasSheet)) return state.bilanWorkbook;
@@ -591,6 +599,33 @@ const MAP_GEOJSON_URLS = [
     let book = certBookCache.get(per);
     if (!book) { book = focused.certAnnualBook(focused.rowsOf(per.ops, dataRuntime.anonymized)); certBookCache.set(per, book); }
     return book;
+  }
+  // V29.33 : « Bilan · Taille des opérations » relié à l'Observatoire par le pont — feuilles « Taille par référentiel » et
+  // « Centiles … » recalculées sur les opérations du périmètre de la slide (mêmes colonnes que le bilan Excel ; valeurs
+  // strictement positives ; centiles interpolés comme CENTILE.INCLURE d'Excel ; une ligne = une opération).
+  const sizeBookCache = new WeakMap();
+  const SIZE_CENTILES = ['Min','P1','P5','P10','P20','P25','P30','P40','P50','P60','P70','P75','P80','P90','P95','P99','Max'];
+  function sizeBookFrom(ops) {
+    const surfaceOf = o => { for (const r of (o.rawRows?.length ? o.rawRows : [o.raw])) for (const k of Object.keys(r || {})) if (dataNorm(k) === 'total surface' && String(r[k] ?? '').trim()) return dataNumber(r[k]); return 0; };
+    const recs = ops.map(o => ({ ref: String(o.referential || '').trim() || 'Non précisé', lg: dataNumber(o.dwellings), bt: dataNumber(o.buildings), sf: surfaceOf(o) }));
+    const order = ['BEE Logement Neuf', 'BEE Logement Rénovation', 'BEE Tertiaire Neuf', 'BEE Tertiaire Rénovation', 'BEE Tertiaire Exploitation'];
+    const refs = [...new Set(recs.map(r => r.ref))].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || a.localeCompare(b, 'fr'));
+    const isLog = r => /logement/i.test(r.ref), isTer = r => /tertiaire/i.test(r.ref);
+    const groups = [...refs.map(ref => [ref, r => r.ref === ref]), ['Logement', isLog], ['Tertiaire', isTer], ['Global', () => true]];
+    const vals = (list, k) => list.map(r => r[k]).filter(v => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+    const pct = (v, p) => { const i = (v.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i); return v[lo] + (v[hi] - v[lo]) * (i - lo); };
+    const st = v => v.length ? [v.length, v.reduce((a, b) => a + b, 0), v.reduce((a, b) => a + b, 0) / v.length, pct(v, .5)] : [0, null, null, null];
+    const size = { header: ['Référentiel', 'Opérations', 'N logements', 'Total logements', 'Moy. logements', 'Médiane logements', 'N bâtiments', 'Total bâtiments', 'Moy. bâtiments', 'Médiane bâtiments', 'N surfaces', 'Total m²', 'Moy. m²', 'Médiane m²'],
+      rows: groups.map(([name, f]) => { const l = recs.filter(f); return [name, l.length, ...st(vals(l, 'lg')), ...st(vals(l, 'bt')), ...st(vals(l, 'sf'))]; }).filter(r => r[1] > 0) };
+    const centiles = (k, cols) => { const series = cols.map(([name, f]) => [name, vals(recs.filter(f), k)]).filter(([, v]) => v.length);
+      const row = (label, fn) => [label, ...series.map(([, v]) => fn(v))];
+      return { header: ['Centile', ...series.map(([n]) => n)], rows: [...SIZE_CENTILES.map(c => row(c, v => c === 'Min' ? v[0] : c === 'Max' ? v[v.length - 1] : pct(v, Number(c.slice(1)) / 100))), row('Moyenne', v => v.reduce((a, b) => a + b, 0) / v.length), row('Effectif', v => v.length)] }; };
+    const byRef = f => refs.filter(ref => f({ ref })).map(ref => [ref, r => r.ref === ref]);
+    return { name: 'Données de l’Observatoire (calcul Obslide)', derived: true, sheets: {
+      'Taille par référentiel': size,
+      'Centiles logements': centiles('lg', [...byRef(isLog), ['Logement', isLog]]),
+      'Centiles bâtiments': centiles('bt', [...refs.map(ref => [ref, r => r.ref === ref]), ['Global', () => true]]),
+      'Centiles surfaces': centiles('sf', [...byRef(isTer), ['Tertiaire', isTer]]) }, stats: { operations: recs.length } };
   }
   function activeBilanSlide() {
     const type = tabType(activeTab);
@@ -688,7 +723,7 @@ const MAP_GEOJSON_URLS = [
     if (!state.presentation.analyticsSlidesAdded) {
       state.presentation.analyticsSlidesAdded = true;
       let at = order.findIndex(id => typeOf(id) === 'evolution'); at = at >= 0 ? at + 1 : order.length;
-      ANALYTICS_TYPES.forEach(t => { if (!order.some(id => typeOf(id) === t)) order.splice(at++, 0, t); });
+      ANALYTICS_TYPES.filter(t => !(window.OBSAnalytics.TYPES.find(x => x.type === t) || {}).manual).forEach(t => { if (!order.some(id => typeOf(id) === t)) order.splice(at++, 0, t); }); // V29.33 : slides « manual » seulement depuis le catalogue
     }
     if (!state.presentation.communeMapAdded) {
       state.presentation.communeMapAdded = true;
@@ -7959,7 +7994,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     else if(type==='cityList'){const c=dataAggregateCities(ops,dataRuntime.anonymized);model.items=c.items;model.missing=c.missing;model.merged=c.merged;model.page=1;}
     else if(type==='communeMap'){const c=dataAggregateCommunes(ops,dataRuntime.anonymized);model.items=c.items;model.missing=c.missing;model.merged=c.merged;}
     else if(type==='moaList')model.items=dataAggregateMoa(ops);
-    else if(ANALYTICS_TYPES.includes(type))window.OBSAnalytics.aggregate(type,ops,model,{dataNumber,tags:dataAggregateTags});
+    else if(ANALYTICS_TYPES.includes(type))window.OBSAnalytics.aggregate(type,ops,model,{dataNumber,tags:dataAggregateTags,anonymized:!!dataRuntime.anonymized});
     else if(type==='stakeholderSplit')model.items=dataAggregateNamed(ops,o=>o.moaType||'Non précisé').map(x=>({name:x.name,value:x.value}));
     else if(type==='mentionList'){model.items=dataAggregateTags(ops,'mention');model.connectedTotals={dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}
     else if(type==='performanceList'){model.items=dataAggregateTags(ops,'performance');model.connectedTotals={dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}
@@ -8249,6 +8284,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   });
 
   window.OBSRequirementsSlides.configure({liveSvg:()=>slide.querySelector('svg')?.outerHTML,getModel:()=>state.requirements,isActive:()=>tabType(activeTab)==='requirements',logo:GLOBAL_SLIDE_LOGO_DATA_URL,getSource:()=>dataObservatoireRequirements||state.requirementsSource||null,setSource(src){dataObservatoireRequirements=null;state.requirementsSource=src||null;},refresh(withControls=true){const p=document.querySelector('.control-panel'),pos=p?.scrollTop||0;try{saveState()}catch(e){console.warn(e)}if(withControls)renderControls();renderSlide();requestAnimationFrame(()=>{if(p)p.scrollTop=pos})}});
+  window.OBSMarket?.configure({refresh(withControls=true){const p=document.querySelector('.control-panel'),pos=p?.scrollTop||0;try{saveState()}catch(e){console.warn(e)}if(withControls)renderControls();renderSlide();requestAnimationFrame(()=>{if(p)p.scrollTop=pos})}});
   window.OBSCarbonDistribution.configure({liveSvg:()=>slide.querySelector('svg')?.outerHTML,getModel:()=>state.carbonDistribution,isActive:()=>tabType(activeTab)==='carbonDistribution',logo:GLOBAL_SLIDE_LOGO_DATA_URL,refresh(withControls=true){const p=document.querySelector('.control-panel'),pos=p?.scrollTop||0;try{saveState()}catch(e){console.warn(e)}if(withControls)renderControls();renderSlide();requestAnimationFrame(()=>{if(p)p.scrollTop=pos})}});
   dataInitUI();
   dataInitSlideFilterToolbar();
