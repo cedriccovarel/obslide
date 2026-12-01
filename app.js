@@ -1107,9 +1107,10 @@ const MAP_GEOJSON_URLS = [
       const live = [...slide.querySelectorAll('canvas')], copies = [...node.querySelectorAll('canvas')];
       live.forEach((c, i) => { try { const img = document.createElement('img'); img.src = c.toDataURL(); img.style.cssText = c.style.cssText; img.style.width = c.clientWidth + 'px'; img.style.height = c.clientHeight + 'px'; copies[i]?.replaceWith(img); } catch {} });
     } catch (err) { console.warn('Aperçu impossible', err); node = null; }
-    finally { state[type] = prevModel; activeTab = prevTab; renderSlide(); }
+    finally { state[type] = prevModel; activeTab = prevTab; catalogSlideDirty = true; } // la slide en cours est redessinée à la fermeture de la fenêtre
     return node;
   }
+  let catalogSlideDirty = false;
   function initSlideCatalog() {
     const dialog = document.getElementById('slideCatalog');
     const results = dialog.querySelector('[data-catalog-results]');
@@ -1158,6 +1159,7 @@ const MAP_GEOJSON_URLS = [
       });
     }
     const toggle = (key, on) => { on ? selected.add(key) : selected.delete(key); results.querySelectorAll(`input[type=checkbox][value="${CSS.escape(key)}"]`).forEach(b => { b.checked = on; }); const p = preview.querySelector('[data-catalog-pick]'); if (p && p.dataset.catalogPick === key) p.checked = on; updateCount(); };
+    dialog.addEventListener('close', () => { if (catalogSlideDirty) { catalogSlideDirty = false; try { renderSlide(); } catch (err) { console.error(err); } } });
     document.getElementById('slideCatalogBtn').addEventListener('click', () => {
       selected.clear(); search.value = ''; current = '';
       preview.innerHTML = '<p class="catalog-preview-empty">Survolez ou cliquez une slide pour la prévisualiser. Cochez-en plusieurs, puis « Ajouter ».</p>';

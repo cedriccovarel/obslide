@@ -55,13 +55,16 @@ const FAM_COLORS={'BEE+':'#06402B','BEE+ option TFPB / Option TFPB':'#5fae84','B
 const EXTRA=['#06402B','#3b6ea8','#b8901c','#2a8f84','#7d6aa8','#7f9136','#4f8fb8','#9a6f95','#ad8566','#3d5a80','#5fae84','#6b7b74'];
 const RULES_KEY='obslide.mentionFamilies.v1';
 let overrides={}; try{overrides=JSON.parse(localStorage.getItem(RULES_KEY)||'{}')||{};}catch{overrides={};}
-const saveOverrides=()=>{try{localStorage.setItem(RULES_KEY,JSON.stringify(overrides));}catch{}};
-function family(label){ if(overrides[label]) return overrides[label]; const n=norm(label); return (FAMILY_RULES.find(r=>r[1].test(n))||FAMILY_RULES[FAMILY_RULES.length-1])[0]; }
-function perfFamily(label){ const n=norm(label); return (PERF_RULES.find(r=>r[1].test(n))||PERF_RULES[PERF_RULES.length-1])[0]; }
+const saveOverrides=()=>{rulesVersion++;try{localStorage.setItem(RULES_KEY,JSON.stringify(overrides));}catch{}};
+let rulesVersion=0; const FAM_MEMO=new Map(), MENTION_MEMO=new Map(), PERF_MEMO=new Map();
+function family(label){ if(overrides[label]) return overrides[label]; let f=FAM_MEMO.get(label); if(f===undefined){ const n=norm(label); f=(FAMILY_RULES.find(r=>r[1].test(n))||FAMILY_RULES[FAMILY_RULES.length-1])[0]; FAM_MEMO.set(label,f); } return f; }
+function perfFamily(label){ let f=PERF_MEMO.get(label); if(f===undefined){ const n=norm(label); f=(PERF_RULES.find(r=>r[1].test(n))||PERF_RULES[PERF_RULES.length-1])[0]; PERF_MEMO.set(label,f); } return f; }
 // Mention précise = intitulé sans version ni dérogation ; la version reste l'intitulé d'origine.
 function mentionOf(label){
-  return String(label).replace(/\s*\((?:v\d|version|\d{1,2}\/\d{1,2}\/\d{4})[^)]*\)/gi,'').replace(/\s*(?:avec|sans) d[ée]rogation de points/gi,'')
+  let m=MENTION_MEMO.get(label); if(m!==undefined) return m;
+  m=String(label).replace(/\s*\((?:v\d|version|\d{1,2}\/\d{1,2}\/\d{4})[^)]*\)/gi,'').replace(/\s*(?:avec|sans) d[ée]rogation de points/gi,'')
     .replace(/(biosourc[ée] .*?niveau)\s+(?:2013|2024)\b/i,'$1').replace(/\s+/g,' ').trim();
+  MENTION_MEMO.set(label,m); return m;
 }
 function versionTag(label){
   const s=String(label); let m=s.match(/\(V(\d+)\.\d/i); if(m&&/bbca/i.test(s)) return 'V'+m[1]+'.x';
@@ -81,24 +84,29 @@ function parseDate(v){
   return null;
 }
 const doy=d=>Math.floor((d-Date.UTC(d.getUTCFullYear(),0,1))/864e5);
-function rawFirst(o,re){ for(const r of (o.rawRows||[o.raw]||[])){ if(!r) continue; for(const k of Object.keys(r)){ if(re.test(norm(k))&&String(r[k]??'').trim()) return r[k]; } } return ''; }
+// V29.34.1 : en-têtes résolus une fois par jeu de colonnes (avant : chaque en-tête de chaque ligne normalisé à chaque lecture → 5 à 6 s par slide).
+const HDR=new Map(), HDR_RULES={created:/^date de creation de l'affaire$/,created2:/^date de creation$/,cd:/^certification: date de decision cd$/,old:/^date de decision de certification$/,contract:/^numero du contrat$|^contrat: numero/,group:/^nom de la societe: groupe principal nom$/,region:/^region de l'operation$/};
+function hdrOf(r){ const keys=Object.keys(r), sig=keys.join('\u0001'); let m=HDR.get(sig); if(!m){ m={}; for(const [f,re] of Object.entries(HDR_RULES)) m[f]=keys.filter(k=>re.test(norm(k))); if(HDR.size>50) HDR.clear(); HDR.set(sig,m); } return m; }
+function rawField(o,f){ for(const r of (o.rawRows||[o.raw]||[])){ if(!r) continue; for(const k of hdrOf(r)[f]){ const v=r[k]; if(v!=null&&String(v).trim()) return v; } } return ''; }
 const RE_CREATED=/^date de creation de l'affaire$/, RE_CREATED2=/^date de creation$/, RE_CD=/^certification: date de decision cd$/, RE_CERT_OLD=/^date de decision de certification$/;
 
 /* ---------------- enregistrements par opération ---------------- */
-const CACHE=new WeakMap(), LAST={};
+const CACHE=new WeakMap(), LAST={}, REC=new WeakMap();
 function records(ops,h){
-  const now=Date.now();
+  const now=Date.now(), anon=!!h.anonymized;
   return ops.map(o=>{
-    const cd=parseDate(rawFirst(o,RE_CREATED))||parseDate(rawFirst(o,RE_CREATED2));
-    const td=parseDate(rawFirst(o,RE_CD))||parseDate(rawFirst(o,RE_CERT_OLD));
-    const contracts=new Set(); (o.rawRows||[]).forEach(r=>{ for(const k of Object.keys(r||{})) if(/^numero du contrat$|^contrat: numero/.test(norm(k))&&String(r[k]??'').trim()) contracts.add(String(r[k]).trim().replace(/^0+/,'')); });
+    const hit=REC.get(o); if(hit&&hit.anon===anon) return hit.r;
+    const cd=parseDate(rawField(o,'created'))||parseDate(rawField(o,'created2'));
+    const td=parseDate(rawField(o,'cd'))||parseDate(rawField(o,'old'));
+    const contracts=new Set(); (o.rawRows||[]).forEach(r=>{ if(!r) return; for(const k of hdrOf(r).contract){ const v=r[k]; if(v!=null&&String(v).trim()) contracts.add(String(v).trim().replace(/^0+/,'')); } });
     const ref=String(o.referential||'').trim(), nr=norm(ref);
     const ments=split(o.mentions), perfs=split(o.performance).map(perfName).filter(x=>!/^voir (les )?mentions?$/.test(norm(x)));
-    return {code:String(o.code||'').trim(),name:h.anonymized?'':String(o.name||'').trim(),ref,nature:/exploitation/.test(nr)?'exploit':/renov/.test(nr)?'reno':'neuf',
+    const rec={code:String(o.code||'').trim(),name:h.anonymized?'':String(o.name||'').trim(),ref,nature:/exploitation/.test(nr)?'exploit':/renov/.test(nr)?'reno':'neuf',
       state:o.contractState||'active',ev:String(o.rawStatus||'').trim(),moaFam:String(o.moaType||'').trim()||'Non précisée',moa:h.anonymized?'':String(o.moa||'').trim(),
-      grp:h.anonymized?'':String(rawFirst(o,/^nom de la societe: groupe principal nom$/)||'').trim(),region:String(rawFirst(o,/^region de l'operation$/)||'').trim(),dep:String(o.department||'').trim(),
+      grp:h.anonymized?'':String(rawField(o,'group')||'').trim(),region:String(rawField(o,'region')||'').trim(),dep:String(o.department||'').trim(),
       cd:cd&&cd.getTime()<=now?cd:null,td:td&&td.getTime()<=now?td:null,cy:cd?cd.getUTCFullYear():(Number(o.createdYear)||0),ty:td?td.getUTCFullYear():0,
       nc:Math.max(1,contracts.size),lg:Math.max(0,h.dataNumber(o.dwellings)||0),bt:Math.max(0,h.dataNumber(o.buildings)||0),m:ments,p:perfs,pFilled:!!String(o.performance||'').trim()};
+    REC.set(o,{anon,r:rec}); return rec;
   });
 }
 function aggregate(type,ops,model,h){ const R=records(ops,h||{}); CACHE.set(model,R); LAST[type]=R; }
@@ -131,7 +139,15 @@ function baseFilter(R,model){
 function yearOf(r,axis){ return axis==='certified'?r.ty:r.cy; }
 function dateOf(r,axis){ return axis==='certified'?r.td:r.cd; }
 // Tableau complet : panel par année + séries (numérateur pondéré, dénominateur pondéré, part).
-function compute(R,model,{axis=model.axis,level=model.level,sameDate=!!model.sameDate,years=null}={}){
+// V29.34.1 : résultats mémorisés par jeu d'enregistrements et réglages (un rendu appelait compute plusieurs fois).
+const MEMO=new WeakMap();
+function compute(R,model,opts={}){
+  const o={axis:opts.axis??model.axis,level:opts.level??model.level,sameDate:opts.sameDate??!!model.sameDate,years:opts.years||null};
+  const key=JSON.stringify([o,rulesVersion,model.source,model.unit,model.nature,model.includeCancelled,model.includePrelim,model.moaFamilies,model.region,model.client,model.yearFrom,model.yearTo,model.minPanel,model.measure]);
+  let m=MEMO.get(R); if(!m){ m=new Map(); MEMO.set(R,m); } let hit=m.get(key); if(hit) return hit;
+  if(m.size>200) m.clear(); hit=computeRaw(R,model,o); m.set(key,hit); return hit;
+}
+function computeRaw(R,model,{axis,level,sameDate,years}){
   const cut=cutoffOf(R), inc=incompleteYear(cut), cutDoy=cut?doy(cut):366;
   const F=baseFilter(R,model).filter(r=>yearOf(r,axis)&&(!sameDate||!dateOf(r,axis)||doy(dateOf(r,axis))<=cutDoy));
   const allYears=[...new Set(F.map(r=>yearOf(r,axis)))].sort((a,b)=>a-b);
