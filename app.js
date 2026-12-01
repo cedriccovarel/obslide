@@ -1088,69 +1088,105 @@ const MAP_GEOJSON_URLS = [
     addSlideSelect.value = '';
   }
 
+  // V29.34 : « Ajouter des slides » — fenêtre unique : chapitres repliables, sélection multiple, aperçu réel de la slide
+  // (rendue avec les réglages par défaut et les données connectées, sans l'ajouter), ajout groupé dans l'ordre du catalogue.
+  function catalogPreviewNode(item) {
+    const type = item.type;
+    if (type === 'blank') return null;
+    const prevTab = activeTab, prevModel = state[type];
+    let node = null;
+    try {
+      const model = deepMerge(clone(defaults[type] || {}), clone(state[type] || defaults[type] || {}));
+      if (item.settings) deepMerge(model, { ...item.settings, title: item.label });
+      state[type] = model;
+      if (dataRuntime.connected && DATA_CONNECTED_TYPES.includes(type) && !focused.supported(type)) dataApplyToModel(type, model);
+      activeTab = type;
+      renderSlide();
+      node = slide.cloneNode(true);
+      node.removeAttribute('id');
+      const live = [...slide.querySelectorAll('canvas')], copies = [...node.querySelectorAll('canvas')];
+      live.forEach((c, i) => { try { const img = document.createElement('img'); img.src = c.toDataURL(); img.style.cssText = c.style.cssText; img.style.width = c.clientWidth + 'px'; img.style.height = c.clientHeight + 'px'; copies[i]?.replaceWith(img); } catch {} });
+    } catch (err) { console.warn('Aperçu impossible', err); node = null; }
+    finally { state[type] = prevModel; activeTab = prevTab; renderSlide(); }
+    return node;
+  }
   function initSlideCatalog() {
     const dialog = document.getElementById('slideCatalog');
     const results = dialog.querySelector('[data-catalog-results]');
     const search = dialog.querySelector('input[type=search]');
     const counter = dialog.querySelector('output');
     const preview = dialog.querySelector('[data-catalog-preview]');
+    const chips = dialog.querySelector('[data-catalog-selection]');
     const add = dialog.querySelector('[data-catalog-add]');
-    const selected = new Set();
+    const selected = new Set(), openFamilies = new Set();
+    let current = '', hoverTimer = 0;
     const keyOf = item => item.key || item.type;
+    const byKey = key => TEMPLATE_CATALOG.find(item => keyOf(item) === key);
     const updateCount = () => {
-      counter.textContent = `${selected.size} sélectionnée${selected.size === 1 ? '' : 's'}`;
+      counter.textContent = `${selected.size} slide${selected.size > 1 ? 's' : ''} sélectionnée${selected.size > 1 ? 's' : ''}`;
       add.disabled = !selected.size;
+      add.textContent = selected.size ? `Ajouter ${selected.size} slide${selected.size > 1 ? 's' : ''}` : 'Ajouter';
+      if (chips) chips.innerHTML = [...selected].map(k => `<span class="catalog-chip">${esc(byKey(k)?.label || k)}<button type="button" data-catalog-unselect="${esc(k)}" aria-label="Retirer">×</button></span>`).join('');
+      results.querySelectorAll('details[data-family]').forEach(d => { const n = (catalogGroups.get(d.dataset.family) || []).filter(i => selected.has(keyOf(i))).length; const b = d.querySelector('.catalog-family-count'); if (b) b.textContent = n ? `${n} ✓` : ''; });
     };
     function render() {
-      const query = dataNorm(search.value).trim().split(/\s+/);
+      const query = dataNorm(search.value).trim().split(/\s+/).filter(Boolean);
       results.innerHTML = [...catalogGroups].map(([family, templates]) => {
         const visible = templates.filter(item => query.every(token => dataNorm([item.label, item.family, item.unit, ...(item.aliases || [])].join(' ')).includes(token)));
         if (!visible.length) return '';
-        return `<fieldset><legend>${esc(family)}</legend><button type="button" class="btn btn-secondary btn-small" data-catalog-family="${esc(family)}">Sélectionner la famille</button>${visible.map(item =>
-          `<div class="catalog-row"><label><input type="checkbox" value="${esc(keyOf(item))}" ${selected.has(keyOf(item)) ? 'checked' : ''}> ${esc(item.label)}</label><button type="button" class="btn btn-secondary btn-small" data-catalog-peek="${esc(keyOf(item))}" aria-label="Aperçu : ${esc(item.label)}">Aperçu</button></div>`
-        ).join('')}</fieldset>`;
-      }).join('') || '<p>Aucune slide trouvée.</p>';
+        const open = query.length || openFamilies.has(family);
+        return `<details data-family="${esc(family)}" ${open ? 'open' : ''}><summary><span>${esc(family)}</span><small>${visible.length}</small><b class="catalog-family-count"></b></summary>
+          <button type="button" class="catalog-family-all" data-catalog-family="${esc(family)}">Tout le chapitre</button>
+          ${visible.map(item => `<div class="catalog-row${keyOf(item) === current ? ' current' : ''}" data-catalog-row="${esc(keyOf(item))}" tabindex="0"><input type="checkbox" value="${esc(keyOf(item))}" aria-label="Sélectionner ${esc(item.label)}" ${selected.has(keyOf(item)) ? 'checked' : ''}><span>${esc(item.label)}</span></div>`).join('')}</details>`;
+      }).join('') || '<p class="catalog-none">Aucune slide trouvée.</p>';
       updateCount();
     }
+    function show(key) {
+      const item = byKey(key); if (!item) return;
+      current = key;
+      results.querySelectorAll('.catalog-row').forEach(r => r.classList.toggle('current', r.dataset.catalogRow === key));
+      preview.innerHTML = `<div class="catalog-preview-head"><small>${esc(item.family || '')}</small><b>${esc(item.label)}</b></div><div class="catalog-preview-frame"><div class="catalog-preview-loading">Aperçu…</div></div>
+        <label class="catalog-preview-pick"><input type="checkbox" data-catalog-pick="${esc(key)}" ${selected.has(key) ? 'checked' : ''}> Sélectionner cette slide</label>
+        <p class="catalog-preview-note">${dataRuntime.connected ? 'Aperçu avec les données connectées et les réglages par défaut.' : 'Aperçu avec les réglages par défaut (aucune donnée connectée).'}</p>`;
+      requestAnimationFrame(() => {
+        if (current !== key) return;
+        const frame = preview.querySelector('.catalog-preview-frame'), node = catalogPreviewNode(item);
+        if (!frame) return;
+        if (!node) { frame.innerHTML = `<div class="catalog-preview-loading">${item.type === 'blank' ? 'Slide vierge à composer.' : 'Aperçu indisponible : ajoutez la slide pour la voir.'}</div>`; return; }
+        node.classList.add('catalog-preview-slide'); frame.replaceChildren(node);
+        const fit = () => { node.style.transform = `scale(${frame.clientWidth / 1600})`; }; fit(); requestAnimationFrame(fit);
+      });
+    }
+    const toggle = (key, on) => { on ? selected.add(key) : selected.delete(key); results.querySelectorAll(`input[type=checkbox][value="${CSS.escape(key)}"]`).forEach(b => { b.checked = on; }); const p = preview.querySelector('[data-catalog-pick]'); if (p && p.dataset.catalogPick === key) p.checked = on; updateCount(); };
     document.getElementById('slideCatalogBtn').addEventListener('click', () => {
-      selected.clear();
-      search.value = '';
-      preview.replaceChildren();
-      render();
-      dialog.showModal();
-      search.focus();
+      selected.clear(); search.value = ''; current = '';
+      preview.innerHTML = '<p class="catalog-preview-empty">Survolez ou cliquez une slide pour la prévisualiser. Cochez-en plusieurs, puis « Ajouter ».</p>';
+      render(); dialog.showModal(); search.focus();
     });
     search.addEventListener('input', render);
-    results.addEventListener('change', event => {
-      const box = event.target.closest('input[type=checkbox]');
-      if (!box) return;
-      box.checked ? selected.add(box.value) : selected.delete(box.value);
-      updateCount();
-    });
+    results.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('details[data-family]') && !search.value.trim()) d.open ? openFamilies.add(d.dataset.family) : openFamilies.delete(d.dataset.family); }, true);
+    results.addEventListener('change', event => { const box = event.target.closest('input[type=checkbox]'); if (box) toggle(box.value, box.checked); });
+    results.addEventListener('mouseover', e => { const row = e.target.closest('[data-catalog-row]'); if (!row || row.dataset.catalogRow === current) return; clearTimeout(hoverTimer); hoverTimer = setTimeout(() => show(row.dataset.catalogRow), 280); });
+    results.addEventListener('mouseleave', () => clearTimeout(hoverTimer));
+    results.addEventListener('click', e => { const row = e.target.closest('[data-catalog-row]'); if (row && !e.target.matches('input')) { clearTimeout(hoverTimer); if (row.dataset.catalogRow === current) toggle(current, !selected.has(current)); else show(row.dataset.catalogRow); } });
+    results.addEventListener('keydown', e => { const row = e.target.closest('[data-catalog-row]'); if (!row) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(row.dataset.catalogRow, !selected.has(row.dataset.catalogRow)); } });
+    results.addEventListener('focusin', e => { const row = e.target.closest('[data-catalog-row]'); if (row && row.dataset.catalogRow !== current) show(row.dataset.catalogRow); });
+    preview.addEventListener('change', e => { const b = e.target.closest('[data-catalog-pick]'); if (b) toggle(b.dataset.catalogPick, b.checked); });
     dialog.addEventListener('click', event => {
       const button = event.target.closest('button');
       if (!button) return;
       if (button.hasAttribute('data-catalog-close')) dialog.close();
       if (button.hasAttribute('data-catalog-clear')) { selected.clear(); render(); }
+      if (button.dataset.catalogUnselect) toggle(button.dataset.catalogUnselect, false);
       if (button.dataset.catalogFamily) {
-        catalogGroups.get(button.dataset.catalogFamily).forEach(item => selected.add(keyOf(item)));
+        const items = (catalogGroups.get(button.dataset.catalogFamily) || []).map(keyOf), all = items.every(k => selected.has(k));
+        items.forEach(k => all ? selected.delete(k) : selected.add(k));
         render();
-        results.querySelector(`[data-catalog-family="${CSS.escape(button.dataset.catalogFamily)}"]`)?.focus();
-      }
-      if (button.dataset.catalogPeek) {
-        const item = TEMPLATE_CATALOG.find(template => keyOf(template) === button.dataset.catalogPeek);
-        if (focused.supported(item.type)) {
-          const model = clone(defaults[item.type]);
-          preview.innerHTML = renderFocused(item.type, model);
-        } else {
-          const existing = state.presentation.order.find(id => id === item.key || !item.key && tabType(id) === item.type);
-          if (existing) { dialog.close(); activateTab(existing, { scroll: false }); }
-          else preview.textContent = `${item.label} · Ajoutez cette slide pour la prévisualiser et régler sa source.`;
-        }
       }
       if (button === add) {
         dialog.close();
         addCatalogSlides(TEMPLATE_CATALOG.filter(item => selected.has(keyOf(item))));
+        toast(`${selected.size} slide${selected.size > 1 ? 's' : ''} ajoutée${selected.size > 1 ? 's' : ''}.`);
       }
     });
   }
