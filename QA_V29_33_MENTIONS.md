@@ -33,5 +33,5 @@ Les vues graphiques (vue illustrée logements / tertiaire, chiffre clé, courbe 
 
 ## 4. Limites et points ouverts
 
-- Les lignes de pied d'un export Salesforce brut (« Total », « Copyright… ») collées dans Obslide sont lues comme une opération (ex. 261 901 logements) : à exclure à l'import — non modifié (comportement commun à toutes les slides, à valider).
+- Corrigé (validé) : les lignes de pied d'un rapport Salesforce (« Total », sous-total d'une seule cellule, « Informations confidentielles… », « Copyright… ») sont ignorées à l'import, quel que soit le mode (collage, Google Sheet, pont) ; le nombre de lignes ignorées est indiqué au chargement.
 - Mentions disponibles seulement depuis 2019 ; axe certification fiable à partir de 2024.
