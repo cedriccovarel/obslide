@@ -14,6 +14,8 @@ const TYPES=[
   {type:'mtFamilies',label:'Mentions — évolution des familles',slug:'mentions-evolution-familles',manual:true,family:'Évolution des mentions et labels'},
   {type:'mtMovers',label:'Mentions — progressions et reculs',slug:'mentions-progressions-reculs',manual:true,family:'Évolution des mentions et labels'},
   {type:'mtHeatmap',label:'Mentions — heatmap annuelle',slug:'mentions-heatmap',manual:true,family:'Évolution des mentions et labels'},
+  // V29.36 : même heatmap, réglée sur les niveaux de performance (champ « Opération: Performance » + colonnes « Niveau … »).
+  {type:'mtPerfHeatmap',label:'Performances — heatmap annuelle',slug:'performances-heatmap',manual:true,family:'Évolution des mentions et labels'},
   {type:'mtEmerging',label:'Mentions — émergence',slug:'mentions-emergence',manual:true,family:'Évolution des mentions et labels'},
   {type:'mtTransition',label:'Mentions — transitions réglementaires',slug:'mentions-transitions',manual:true,family:'Évolution des mentions et labels'},
   {type:'mtCreatedCertified',label:'Mentions — nouvelles opérations / certifiées',slug:'mentions-creees-certifiees',manual:true,family:'Évolution des mentions et labels'},
@@ -25,6 +27,7 @@ const defaults={
   mtFamilies:{...common,title:'ÉVOLUTION DES GRANDES FAMILLES DE MENTIONS',subtitle:'Part des opérations du panel portant chaque famille, par année',maxLines:6,layout:'auto',focus:'',showValues:false},
   mtMovers:{...common,title:'MENTIONS EN PROGRESSION ET EN RECUL',subtitle:'Variation entre deux années',level:'mention',yearA:'',yearB:'',metric:'pts',topN:5,sameDate:true},
   mtHeatmap:{...common,title:'HEATMAP ANNUELLE DES MENTIONS',subtitle:'Part des opérations du panel, par année',level:'mention',topN:15},
+  mtPerfHeatmap:{...common,source:'performance',title:'HEATMAP ANNUELLE DES PERFORMANCES',subtitle:'Part des opérations du panel, par année',level:'mention',topN:15},
   mtEmerging:{...common,title:'ÉMERGENCE DES NOUVEAUX LABELS ET MENTIONS',subtitle:'Mentions apparues après le début de la base',level:'mention',minCount:5,measure:'count'},
   mtTransition:{...common,title:'TRANSITIONS RÉGLEMENTAIRES',subtitle:'Nombre d’opérations par génération, par année',preset:'icConstruction',measure:'count'},
   mtCreatedCertified:{...common,title:'NOUVELLES OPÉRATIONS ET CERTIFIÉES',subtitle:'Mentions des opérations créées et des opérations certifiées la même année (deux populations distinctes)',year:''},
@@ -202,12 +205,12 @@ function foot(model,C,extra=[],axisText=''){
     ...Object.entries(model.dataFilter||{}).filter(([,v])=>Array.isArray(v)).map(([k,v])=>({years:'Année',referentials:'Référentiel',mentions:'Mentions',moas:'Maître d’ouvrage',statuses:'Évaluation'}[k]||k)+' : '+(v.length>3?v.slice(0,3).join(', ')+'…':v.join(', ')||'aucun')),
     Array.isArray(model.moaFamilies)?'MOA : '+model.moaFamilies.join(', '):'',model.region?'Région : '+model.region:'',model.client?'Client : '+model.client:''].filter(Boolean).join(' · ');
   const axis=axisText||(model.axis==='certified'?'année de certification (décision CD, sinon ancienne date de décision)':'année de création de l’affaire');
-  const den=model.measure==='share'&&model.unit!=='occurrences'?`Dénominateur : ${UNIT[model.unit]} du panel dont ${model.source==='performance'?'la performance':'la mention'} est renseignée (« Sans mention » compris)`:`Valeurs en nombre de ${UNIT[model.unit]}`;
+  const den=model.measure==='share'&&model.unit!=='occurrences'?`Dénominateur : ${UNIT[model.unit]} du panel dont ${model.source==='performance'?'la performance':'la mention'} est renseignée${model.source==='performance'?'':' (« Sans mention » compris)'}`:`Valeurs en nombre de ${UNIT[model.unit]}`;
   const warn=[...extra];
   const low=ys.filter(y=>C.panel[y]&&C.panel[y].cov<.75); if(low.length) warn.push('Couverture partielle : '+low.map(y=>`${y} (${fmtP(C.panel[y].cov)})`).join(', '));
   if(C.inc&&ys.includes(C.inc)) warn.push(`${C.inc} incomplète (dernière date observée : ${dateFr(C.cut)})`);
   if(C.sameDate) warn.push(`Comparaison à date équivalente : du 01/01 au ${ddmm(C.cut)} de chaque année`);
-  if(model.axis==='certified') warn.push('Mention enregistrée sur l’opération, pas une preuve d’obtention');
+  if(model.axis==='certified') warn.push(model.source==='performance'?'Niveau de performance enregistré sur l’opération, pas une preuve d’obtention':'Mention enregistrée sur l’opération, pas une preuve d’obtention');
   return `<div class="mt-foot"><div>Source : Observatoire Prestaterre (Salesforce) · dernière date observée : ${dateFr(C.cut)} · période ${ys[0]||'—'}–${ys[ys.length-1]||'—'} · axe : ${axis}</div>
     <div>Filtres : ${esc0(filters)} · Effectif : ${fmtN(all)} opérations, dont ${fmtN(ex)} exploitables · ${den}</div>
     ${warn.length?`<div class="mt-warn">⚠ ${warn.map(esc0).join(' · ')}</div>`:''}</div>`;
@@ -250,6 +253,7 @@ function html(type,model,h){
   try{ return RENDER[type](model,R,h); }catch(e){ console.error(e); return emptyPage(h,model,'Calcul impossible : '+esc0(e.message)); }
 }
 const RENDER={
+  mtPerfHeatmap(model,R,h){ return RENDER.mtHeatmap(model,R,h); },
   mtFamilies(model,R,h){
     const C=compute(R,model); if(!C.years.length) return emptyPage(h,model,'Aucune opération dans ce périmètre.');
     const shown=selectSeries(C,model,Number(model.maxLines)||6), colors=colorMap(shown.map(s=>s.key),model.level,model);
@@ -300,7 +304,7 @@ const RENDER={
       const v=val(s,y,model,C)||0, k=v<=0?0:Math.min(5,1+Math.floor(v/mx*4.999)), low=p.ex<(Number(model.minPanel)||0);
       return `<td style="background:${STEPS[k]};color:${k>=4?'#fff':'#21302c'}" class="${low?'mt-low':''}">${model.showValues?fmtV(v,model):''}${low?'*':''}</td>`; };
     const share=model.measure==='share'&&model.unit!=='occurrences';
-    return `${h.head(model.title,model.subtitle,`${model.level==='family'?'Familles':'Mentions'} — ${all.length>N?`page ${page}/${pages}, `:''}${rows.length} sur ${all.length}`)}
+    return `${h.head(model.title,model.subtitle,`${model.level==='family'?'Familles':model.source==='performance'?'Niveaux de performance':'Mentions'} — ${all.length>N?`page ${page}/${pages}, `:''}${rows.length} sur ${all.length}`)}
       <div class="mt-body"><table class="mt-heat"><thead><tr><th></th>${C.years.map(y=>`<th>${y}${y===C.inc?'*':''}<small>n = ${fmtN(C.panel[y]?.ex||0)}</small></th>`).join('')}</tr></thead>
       <tbody>${rows.map(s=>`<tr><th title="${esc0(s.name)}">${esc0(trunc(s.name,58))}</th>${C.years.map(y=>cell(s,y)).join('')}</tr>`).join('')}</tbody></table>
       <div class="mt-scale"><span>${share?'0 %':'0'}</span>${STEPS.map(c=>`<i style="background:${c}"></i>`).join('')}<span>${fmtV(mx,model)}</span>
@@ -406,7 +410,7 @@ function controls(type,model,h){
   if(type==='mtFamilies') specific=`${selectField('Disposition',p('layout'),opt([['auto','Automatique (petits graphiques au-delà du maximum)'],['lines','Courbes superposées'],['multiples','Petits graphiques multiples']]))}${field('Courbes au maximum',p('maxLines'),'number',{step:1,min:1,max:12})}`;
   if(type==='mtMovers'){ const ys=compute(R,model,{sameDate:false}).allYears; specific=`${selectField('Année de départ',p('yearA'),[{value:'',label:'Auto (année précédente)'},...ys.map(y=>({value:String(y),label:String(y)}))])}${selectField('Année d’arrivée',p('yearB'),[{value:'',label:'Auto (dernière année)'},...ys.map(y=>({value:String(y),label:String(y)}))])}
     ${selectField('Variation',p('metric'),opt([['pts','En points de pourcentage'],['abs','Absolue (volume)'],['rel','Relative (%)']]))}${selectField('Classement',p('topN'),[5,10,15].map(n=>({value:n,label:'Top '+n})))}`; }
-  if(type==='mtHeatmap') specific=`${selectField('Lignes par page',p('topN'),[10,15].map(n=>({value:n,label:'Top '+n})))}${field('Page',p('page'),'number',{step:1,min:1})}${selectField('Tri',p('sort'),opt([['total','Volume sur la période'],['last','Dernière année'],['growth','Progression sur la période'],['name','Ordre alphabétique']]))}`;
+  if(type==='mtHeatmap'||type==='mtPerfHeatmap') specific=`${selectField('Lignes par page',p('topN'),[10,15].map(n=>({value:n,label:'Top '+n})))}${field('Page',p('page'),'number',{step:1,min:1})}${selectField('Tri',p('sort'),opt([['total','Volume sur la période'],['last','Dernière année'],['growth','Progression sur la période'],['name','Ordre alphabétique']]))}`;
   if(type==='mtEmerging') specific=`${selectField('Classement',p('topN'),[5,10,15].map(n=>({value:n,label:'Top '+n})))}`;
   if(type==='mtTransition') specific=selectField('Transition',p('preset'),Object.entries(PRESETS).map(([k,v])=>({value:k,label:v.label})));
   if(type==='mtCreatedCertified'){ const ys=compute(R,model,{axis:'certified',sameDate:false}).allYears; specific=`${selectField('Année',p('year'),[{value:'',label:'Auto (dernière année complète)'},...ys.map(y=>({value:String(y),label:String(y)}))])}${selectField('Classement',p('topN'),[5,10,15].map(n=>({value:n,label:'Top '+n})))}<p class="help">Recommandé : 2024 et après (mentions renseignées pour au moins 86 % des certifications).</p>`; }
