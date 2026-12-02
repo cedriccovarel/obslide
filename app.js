@@ -3197,6 +3197,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     dataRenderSlideFilterToolbar();
     // V29.10 : la couverture n'a ni logo ni mention « Confidentiel » (le bandeau porte déjà le logo).
     if (!isFocused && !['cover','nexityMap','nexityPodium','carbonDistribution','requirements'].includes(tabType(activeTab))) slide.innerHTML += renderGlobalSlideBranding(true);
+    try { const pl = renderPerimeterLine(type, state[type]); if (pl) slide.innerHTML += pl; } catch (err) { console.warn('Obslide : ligne de périmètre', err); }
     const slideClasses = {
       cover: 'cover-slide',
       labels: 'labels-slide',
@@ -3279,6 +3280,51 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       ${showLogo ? `<div class="global-slide-branding-logo"><img src="${GLOBAL_SLIDE_LOGO_DATA_URL}" alt=""></div>` : ''}
       <div class="global-slide-branding-badge">${GLOBAL_SLIDE_CONFIDENTIAL_LABEL}</div>
     </div>`;
+  }
+
+  // V29.35 : ligne de périmètre imprimée en bas de chaque slide reliée aux données (relue par le contrôle des chiffres de TotalRecoll).
+  // Format stable : « Périmètre · clé : valeur · … » ; dates au format JJ/MM/AAAA ; panel = empreinte de la liste des opérations.
+  let perimDateCache = null;
+  function dataObservedDates() {
+    const ops = dataRuntime.operations;
+    if (perimDateCache?.ops === ops) return perimDateCache;
+    const toDay = v => { if (v instanceof Date) return isNaN(v) ? 0 : Date.UTC(v.getFullYear(), v.getMonth(), v.getDate()); const t = String(v ?? '').trim(); let m;
+      if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t))) return Date.UTC(+m[3], m[2] - 1, +m[1]);
+      if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t))) return Date.UTC(+m[1], m[2] - 1, +m[3]);
+      if (/^\d{5}(?:[.,]\d+)?$/.test(t)) return Math.round(Number(t.replace(',', '.')) - 25569) * 864e5; return 0; };
+    const today = Date.now(), hdr = new Map(); let max = 0;
+    for (const o of ops || []) for (const r of o.rawRows || []) for (const k in r) {
+      let h = hdr.get(k); if (h === undefined) { h = /^(date de creation|certification: date de decision cd$|date de decision de certification$)/.test(dataNorm(k)); hdr.set(k, h); }
+      if (!h) continue; const d = toDay(r[k]); if (d > max && d <= today) max = d; }
+    perimDateCache = { ops, loaded: new Date(), max };
+    return perimDateCache;
+  }
+  const perimDay = t => { const d = new Date(t); return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`; };
+  function perimList(sel, all, none) {
+    if (!Array.isArray(sel)) return all;
+    if (!sel.length) return none;
+    const nums = sel.map(Number);
+    if (sel.length > 2 && nums.every(Number.isInteger)) { const s = [...nums].sort((a, b) => a - b); if (s[s.length - 1] - s[0] === s.length - 1) return `${s[0]} à ${s[s.length - 1]}`; }
+    return sel.length <= 4 ? [...sel].sort(dataNaturalSort).join(', ') : `${sel.length} valeurs`;
+  }
+  function renderPerimeterLine(type, model) {
+    if (!dataRuntime.connected || !model || state.presentation?.perimeterLine === false) return '';
+    if ((window.OBSAnalytics?.TYPES.find(x => x.type === type) || {}).manual) return ''; // slides « mentions » : pied de page détaillé déjà présent
+    const fromBilan = activeBilanSlide();
+    if (fromBilan ? bilanBookFor(type) === state.bilanWorkbook : !DATA_CONNECTED_TYPES.includes(type)) return '';
+    const f = dataSlideFilter(model), per = dataPerimeter(model), dates = dataObservedDates();
+    const src = dataRuntime.mode === 'observatoire' ? (dataScopeAll ? 'Observatoire, tous les contrats' : 'Observatoire') : dataRuntime.mode === 'appsScript' ? 'Google Sheet (Apps Script)' : 'tableau importé';
+    const parts = [`Source : ${src}`, `données du ${perimDay(Date.UTC(dates.loaded.getFullYear(), dates.loaded.getMonth(), dates.loaded.getDate()))}`];
+    if (dates.max) parts.push(`dernière date observée ${perimDay(dates.max)}`);
+    parts.push(`Année (création) : ${perimList(f.years, 'toutes', 'aucune')}`, `Référentiel : ${perimList(f.referentials, 'tous', 'aucun')}`);
+    if (Array.isArray(f.mentions)) parts.push(`Mentions : ${perimList(f.mentions, 'toutes', 'aucune')}`);
+    if (Array.isArray(f.moas)) parts.push(`Maître d’ouvrage : ${perimList(f.moas, 'tous', 'aucun')}`);
+    if (Array.isArray(f.statuses)) parts.push(`Statut : ${perimList(f.statuses, 'tous', 'aucun')}`);
+    const obs = String(dataLaunchScope?.summary || '').replace(/\s+/g, ' ').trim();
+    if (obs && dataRuntime.mode === 'observatoire' && !dataScopeAll) parts.push(`Filtres Observatoire : ${obs.length > 90 ? obs.slice(0, 89) + '…' : obs}`);
+    parts.push(`${frSmart(per.n)} opération${per.n > 1 ? 's' : ''}`, `panel ${dataRuntime.anonymized ? 'anonymisé' : per.fp}`);
+    const text = 'Périmètre · ' + parts.join(' · ');
+    return `<div class="slide-perimeter-line" title="${esc(text)}">${esc(text)}</div>`;
   }
 
   function sortedPositiveItems(items) {
