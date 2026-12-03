@@ -570,6 +570,15 @@
     // Base des pourcentages : toutes les barres (pas seulement la page affichée) ; aucune pour les taux, les avant / après et les valeurs négatives.
     const allValues = (result.bars || bars).map(item => item.value).filter(Number.isFinite);
     const pctBase = result.legend || result.unit === '%' || allValues.some(v => v < 0) ? 0 : (result.shareBase || allValues.reduce((a, b) => a + b, 0));
+    // V29.40 : « Répartition par statut de contrat » — 2 décimales, arrondi au plus fort reste : la somme affichée fait exactement 100,00 %.
+    const exact = new Map();
+    if (result.statusColors && pctBase > 0 && !result.shareBase) {
+      const list = (result.bars || bars).filter(b => Number.isFinite(b.value) && b.value > 0);
+      const raw = list.map(b => b.value / pctBase * 10000), floor = raw.map(Math.floor);
+      let rest = 10000 - floor.reduce((a, b) => a + b, 0);
+      raw.map((r, i) => [r - floor[i], i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (rest > 0) { floor[i]++; rest--; } });
+      list.forEach((b, i) => exact.set(b, floor[i] / 100));
+    }
     const lo = Math.min(0, ...values), hi = Math.max(0, ...values);
     const width = 645, start = 576;
     const pos = value => start + width * (value - lo) / (hi - lo || 1);
@@ -594,7 +603,7 @@
       // V29.38 : part de la barre (% du total des barres, ou des contrats concernés pour les mentions multiples) ;
       // dans la barre en blanc si elle y tient, sinon à sa droite dans la couleur de la barre ; jamais de fond.
       if (pctBase > 0 && Number.isFinite(item.value) && item.value > 0) {
-        const label = pct(item.value / pctBase * 100), size = Math.max(13, Math.min(22, thickness * .62)), tw = label.length * size * .56;
+        const label = exact.has(item) ? new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(exact.get(item)) + ' %' : pct(item.value / pctBase * 100), size = Math.max(13, Math.min(22, thickness * .62)), tw = label.length * size * .56;
         const x0 = pos(0), x1 = pos(item.value), inside = x1 - x0 >= tw + 22;
         out += text(label, inside ? x1 - 10 : x1 + 10, y + size * .36, size, { anchor: inside ? 'end' : 'start', weight: 700, color: inside ? '#ffffff' : color });
       }
