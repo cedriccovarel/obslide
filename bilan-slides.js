@@ -251,6 +251,7 @@
     if (ownData(type)) return annulControls(type, c, h) + textControls(type, c, book, h);
     // V29.29 : « Évolution des certifications » peut se calculer depuis les données chargées (sans bilan Excel)
     if (type === 'certEvolution') content += select('Source des chiffres', 'source', [['data', 'Données chargées (Observatoire ou Excel des contrats)'], ['bilan', 'Bilan Excel importé']]);
+    if (type === 'abandonRate') content += select('Source des chiffres', 'source', [['', 'Automatique (données chargées si connectées, sinon bilan Excel)'], ['data', 'Données chargées : statut des contrats (annulés + abandonnés)'], ['bilan', 'Bilan Excel importé']]);
     if (type === 'opSize') content += select('Source des chiffres', 'source', [['', 'Automatique (Observatoire si connecté, sinon bilan Excel)'], ['data', 'Observatoire (pont) ou Excel des contrats'], ['bilan', 'Bilan Excel importé']]);
     content += book?.derived ? `<p class="help">Calcul Obslide sur le périmètre de la slide : ${esc(String(book.stats.contracts))} contrats, dont ${esc(String(book.stats.dated))} soldés avec décision datée et ${esc(String(book.stats.active))} soldés ou en cours.</p>`
       : book ? `<p class="help">Classeur : ${esc(book.name)}</p>` : '<p class="help">Utilise « Importer le bilan Excel » pour charger les données.</p>';
@@ -512,7 +513,9 @@
     const n = total(annual, 1), cancelled = total(annual, 2);
     const rate = c.unit !== 'count', format = rate ? percent : fmt;
     const metric = rate ? 'Taux d’annulation' : 'Contrats annulés';
-    let body = band(h, [['Taux global', percent(cancelled / n)], ['Contrats annulés', fmt(cancelled)], ['Contrats tous statuts', fmt(n)]]);
+    const split = book?.cancel; // V29.45 : classeur recalculé depuis les données (statut des contrats)
+    let body = band(h, split ? [['Taux global', percent(cancelled / n)], ['Annulés + abandonnés', fmt(cancelled)], ['dont annulés', fmt(split.annule)], ['dont abandonnés', fmt(split.abandonne)], ['Contrats tous statuts', fmt(n)]]
+      : [['Taux global', percent(cancelled / n)], ['Contrats annulés', fmt(cancelled)], ['Contrats tous statuts', fmt(n)]]);
     if (c.view === 'matrix') {
       const cross = new Map(rows(book, 'Annulations croisées').map(row => [JSON.stringify(row.slice(0, 2)), row]));
       const cells = annual.map(([year]) => [year, ...refs.map(([ref]) => {
@@ -535,7 +538,7 @@
     return {
       subtitle: metric + ' · tous contrats uniques',
       body,
-      note: 'Le taux compte les contrats marqués « annulés ». Les contrats créés récemment ont eu moins de temps pour être annulés.' +
+      note: (split ? 'Statut du contrat dans les données chargées : « Annulé » et « Abandonné » comptés ensemble. Année : date de création du contrat. ' : 'Le taux compte les contrats marqués « annulés ». ') + 'Les contrats créés récemment ont eu moins de temps pour être annulés.' +
         (unknown ? ` Parmi les ${fmt(unknown[1])} contrats sans année de création renseignée, ${fmt(unknown[2])} ${unknown[2] === 1 ? 'a été annulé' : 'ont été annulés'}.` : '')
     };
   }
@@ -902,7 +905,10 @@
   function annulThemes(book, c, h) {
     const d = annulData('annulThemes', c), keys = [...d.years, ...('Sans date' in (d.totals || {}) ? ['Sans date'] : [])];
     const total = sum(Object.values(d.totals || {})), dated = sum(d.themes.flatMap(t => t[1])), out = total - dated, x = d.excluded;
-    const body = `<div class="annul-top"><div class="annul-kpi"><strong>${fmt(total)}</strong><span>annulations, tous motifs confondus</span><small>y compris les dossiers sans motif précis</small></div>
+    // V29.45 : total réel = statut des contrats dans les données chargées (annulés + abandonnés) ; l'onglet Annulation
+    // reste la source des motifs et des années de demande (échantillon analysé).
+    const k = h.contracts, real = k ? k.annule + k.abandonne : null;
+    const body = `<div class="annul-top">${k ? `<div class="annul-kpi"><strong>${fmt(real)}</strong><span>contrats annulés ou abandonnés</span><small>${fmt(k.annule)} annulés · ${fmt(k.abandonne)} abandonnés (statut du contrat)</small></div>` : ''}<div class="annul-kpi"><strong>${fmt(total)}</strong><span>${k ? 'annulations analysées (onglet Annulation)' : 'annulations, tous motifs confondus'}</span><small>${k && real ? `${fmt(Math.round(total * 100 / real))} % du total · ` : ''}y compris les dossiers sans motif précis</small></div>
       ${table(h, ['Année de la demande', ...keys], [['Total des annulations', ...keys.map(k => fmt(d.totals?.[k] ?? 0))]])}</div>
       <p class="annul-chart-title">Contrats datés avec un motif explicite, par thème et par année · ${fmt(dated)} contrats</p>
       ${groupedColumns(h, d.years, d.themes)}${annulLegend(h, d.themes.map(t => t[0]))}`;
@@ -910,7 +916,7 @@
       : `${plural(out, 'dossier', 'dossiers')} hors des barres (détail vide ou insuffisant, gestion contractuelle ou motif sans date)`;
     const refused = d.themes.find(t => /travaux refus/i.test(t[0]));
     return {
-      subtitle: `${fmt(total)} annulations · barres : ${fmt(dated)} contrats datés avec un motif explicite`,
+      subtitle: k ? `${fmt(real)} contrats annulés ou abandonnés · ${fmt(total)} analysés dans l’onglet Annulation · barres : ${fmt(dated)} contrats datés avec un motif explicite` : `${fmt(total)} annulations · barres : ${fmt(dated)} contrats datés avec un motif explicite`,
       body,
       note: `Lecture : le total inclut ${parts}.${d.asOf ? ` ${d.years.at(-1)} est arrêté au ${d.asOf}.` : ''}` +
         (refused && sum(refused[1]) === 1 && !c.data ? ' Le cas « Travaux refusés » correspond à Nantes – Dalby, OPE-002975, avec une demande d’annulation le 18 février 2025. Le commentaire ne précise pas l’auteur ni la cause du refus.' : '') +
@@ -982,7 +988,8 @@
     const d = annulData('annulReasons', c), total = sum(d.rows.flatMap(r => r[1])), unknown = sum(d.rows.filter(r => UNKNOWN.test(r[0])).flatMap(r => r[1]));
     const st = reasonStyles(d.rows);
     const legendHtml = `<div class="bilan-legend annul-legend annul-reason-legend">${d.rows.map((r, i) => `<span class="${st[i].main ? 'is-main' : st[i].gray ? 'is-gray' : ''}"><i style="${st[i].gray ? 'background:none;height:0;border-top:4px dashed #8c9399' : 'background:' + st[i].color}"></i><span class="bilan-legend-label">${h.esc(r[0])} · ${fmt(sum(r[1]))}</span></span>`).join('')}</div>`;
-    return { subtitle: `${fmt(total)} annulations datées, dont ${fmt(unknown)} sans raison renseignée`,
+    const k = h.contracts;
+    return { subtitle: `${fmt(total)} annulations datées, dont ${fmt(unknown)} sans raison renseignée${k ? ` · sur ${fmt(k.annule + k.abandonne)} contrats annulés ou abandonnés (${fmt(k.annule)} + ${fmt(k.abandonne)})` : ''}`,
       body: reasonLines(h, d.years, d.rows) + legendHtml,
       note: `89 contrats sans date sont hors graphique. ${d.years.at(-1) || '2026'} est arrêté au 25 novembre. Raison déclarée dans l’export, reprise telle quelle.` };
   }

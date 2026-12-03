@@ -2283,3 +2283,4 @@ details.slide-scope-strip[open]>summary{margin-bottom:4px}
 .slide.ins-off-side .social-zone-side{display:none}
 .slide.ins-off-side .social-zone-main{grid-template-columns:minmax(0,1fr)!important}
 .slide-filter-obsrow.is-off span{font-size:12px;color:#8a4b0f}
+.annul-top:has(.annul-kpi + .annul-kpi) .annul-kpi{flex-basis:265px}.annul-top:has(.annul-kpi + .annul-kpi) .annul-kpi strong{font-size:44px}

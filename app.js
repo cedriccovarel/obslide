@@ -593,6 +593,13 @@ const MAP_GEOJSON_URLS = [
       if (!book) { book = sizeBookFrom(per.ops); sizeBookCache.set(per, book); }
       return book;
     }
+    // V29.45 : « Taux d'abandon » (variante bilan) — par défaut, données chargées dès qu'elles sont connectées
+    // (statut du contrat : annulé + abandonné) ; le bilan Excel reste au choix.
+    if (type === 'abandonRate' && m?.bilan?.enabled) {
+      if (src === 'bilan' || (!src && !dataRuntime.connected)) return state.bilanWorkbook;
+      const per = dataPerimeter(m); if (!per?.ops?.length) return src === 'data' ? null : state.bilanWorkbook;
+      let book = cancelBookCache.get(per); if (!book) { book = cancelBookFrom(per.ops); cancelBookCache.set(per, book); } return book;
+    }
     if (type !== 'certEvolution' || !m?.bilan?.enabled) return state.bilanWorkbook;
     const hasSheet = !!state.bilanWorkbook?.sheets?.['Décisions annuelles']?.rows?.length;
     if (src === 'bilan' || (!src && hasSheet)) return state.bilanWorkbook;
@@ -604,6 +611,32 @@ const MAP_GEOJSON_URLS = [
   // V29.33 : « Bilan · Taille des opérations » relié à l'Observatoire par le pont — feuilles « Taille par référentiel » et
   // « Centiles … » recalculées sur les opérations du périmètre de la slide (mêmes colonnes que le bilan Excel ; valeurs
   // strictement positives ; centiles interpolés comme CENTILE.INCLURE d'Excel ; une ligne = une opération).
+  // V29.45 : contrats annulés / abandonnés d'après le STATUT DU CONTRAT (Salesforce), un contrat = une ligne contrat.
+  // Année = année de la date de création du contrat (sinon année de l'opération) ; « N.R. » si aucune.
+  function cancelKind(st) { const n = dataNorm(st); return /^annul/.test(n) ? 'annule' : /^abandon/.test(n) ? 'abandonne' : ''; }
+  function dataContractList(ops) {
+    const col = dataContractCols?.status, out = [];
+    for (const o of ops || []) for (const r of dataContractRows(o)) {
+      let y = null; for (const k in r) if (dataNorm(k) === 'date de creation') { y = dataDateYear(r[k]); break; }
+      out.push({ status: String(col ? r?.[col] ?? '' : '').trim(), kind: cancelKind(col ? r?.[col] : ''), year: y || (o.year ? Number(o.year) : null), referential: String(o.referential || '').trim() || 'Non précisé' });
+    }
+    return out;
+  }
+  function cancelCounts(ops) { const l = dataContractList(ops); return { total: l.length, annule: l.filter(c => c.kind === 'annule').length, abandonne: l.filter(c => c.kind === 'abandonne').length }; }
+  // Classeur « bilan » recalculé (mêmes feuilles que le bilan Excel : Annulations années / référentiels / croisées).
+  const cancelBookCache = new WeakMap();
+  function cancelBookFrom(ops) {
+    const l = dataContractList(ops), row = (label, list) => { const n = list.length, a = list.filter(c => c.kind === 'annule').length, b = list.filter(c => c.kind === 'abandonne').length; return [label, n, a + b, n ? (a + b) / n : 0, a, b]; };
+    const years = [...new Set(l.map(c => c.year).filter(Boolean))].sort((a, b) => a - b), refs = [...new Set(l.map(c => c.referential))].sort((a, b) => a.localeCompare(b, 'fr'));
+    const annual = years.map(y => row(String(y), l.filter(c => c.year === y))); const nr = l.filter(c => !c.year); if (nr.length) annual.push(row('N.R.', nr));
+    const byRef = refs.map(r => row(r, l.filter(c => c.referential === r))).sort((a, b) => b[1] - a[1]);
+    const cross = years.flatMap(y => refs.map(r => { const x = row('', l.filter(c => c.year === y && c.referential === r)); return [String(y), r, x[1], x[2], x[3]]; }).filter(x => x[2] > 0));
+    const tot = row('Total', l);
+    return { name: 'Données chargées (statut des contrats, calcul Obslide)', derived: true, cancel: { annule: tot[4], abandonne: tot[5], total: tot[1] },
+      sheets: { 'Annulations années': { header: ['Année', 'Contrats', 'Annulés ou abandonnés', 'Taux', 'Annulés', 'Abandonnés'], rows: annual },
+        'Annulations référentiels': { header: ['Référentiel', 'Contrats', 'Annulés ou abandonnés', 'Taux', 'Annulés', 'Abandonnés'], rows: byRef },
+        'Annulations croisées': { header: ['Année', 'Référentiel', 'Contrats', 'Annulés ou abandonnés', 'Taux'], rows: cross } }, stats: { contracts: tot[1] } };
+  }
   const sizeBookCache = new WeakMap();
   const SIZE_CENTILES = ['Min','P1','P5','P10','P20','P25','P30','P40','P50','P60','P70','P75','P80','P90','P95','P99','Max'];
   function sizeBookFrom(ops) {
@@ -3275,7 +3308,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const isFocused = focused.supported(type);
     if (isFocused) slide.innerHTML = renderFocused(type, state[type]);
     const fromBilan = activeBilanSlide();
-    if (fromBilan) slide.innerHTML = bilan.html(tabType(activeTab), state[tabType(activeTab)], bilanBookFor(tabType(activeTab)), { esc, head });
+    if (fromBilan) slide.innerHTML = bilan.html(tabType(activeTab), state[tabType(activeTab)], bilanBookFor(tabType(activeTab)), { esc, head, contracts: dataRuntime.connected ? (() => { try { return cancelCounts(dataPerimeter(state[tabType(activeTab)]).ops); } catch { return null; } })() : null });
     dataRenderSlideFilterToolbar();
     // V29.10 : la couverture n'a ni logo ni mention « Confidentiel » (le bandeau porte déjà le logo).
     if (!isFocused && !['cover','nexityMap','nexityPodium','carbonDistribution','requirements','chartTable'].includes(tabType(activeTab))) slide.innerHTML += renderGlobalSlideBranding(true);
@@ -8432,7 +8465,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     else if(type==='cityList'){const c=dataAggregateCities(ops,dataRuntime.anonymized);model.items=c.items;model.missing=c.missing;model.merged=c.merged;model.page=1;}
     else if(type==='communeMap'){const c=dataAggregateCommunes(ops,dataRuntime.anonymized);model.items=c.items;model.missing=c.missing;model.merged=c.merged;}
     else if(type==='moaList')model.items=dataAggregateMoa(ops);
-    else if(ANALYTICS_TYPES.includes(type))window.OBSAnalytics.aggregate(type,ops,model,{dataNumber,tags:dataAggregateTags,anonymized:!!dataRuntime.anonymized,allOps:dataRuntime.operations});
+    else if(ANALYTICS_TYPES.includes(type))window.OBSAnalytics.aggregate(type,ops,model,{dataNumber,tags:dataAggregateTags,anonymized:!!dataRuntime.anonymized,allOps:dataRuntime.operations,contracts:dataContractList});
     else if(type==='stakeholderSplit')model.items=dataAggregateNamed(ops,o=>o.moaType||'Non précisé').map(x=>({name:x.name,value:x.value}));
     else if(type==='mentionList'){model.items=dataAggregateTags(ops,'mention');model.connectedTotals={dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}
     else if(type==='performanceList'){model.items=dataAggregateTags(ops,'performance');model.connectedTotals={dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}

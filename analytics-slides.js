@@ -70,10 +70,13 @@ const refName=r=>String(r||'').trim()||'Référentiel non précisé';
 
 function aggregate(type,ops,model,h){
   if(type==='abandonRate'){
-    const by=(key)=>{ const m=new Map(); ops.forEach(o=>{ const k=key(o); if(k==null||k==='') return; const x=m.get(k)||{name:String(k),total:0,cancelled:0}; x.total++; if(o.status==='cancelled') x.cancelled++; m.set(k,x); }); return [...m.values()]; };
-    model.years=by(o=>o.year?Number(o.year):null).sort((a,b)=>a.name.localeCompare(b.name));
-    model.referentials=by(o=>refName(o.referential)).sort((a,b)=>b.total-a.total);
-    model.total=ops.length; model.cancelled=ops.filter(o=>o.status==='cancelled').length;
+    // V29.45 : CONTRATS au statut « Annulé » ou « Abandonné » (statut du contrat). Avant : statut de l'évaluation, qui ne
+    // porte jamais l'annulation → 0 %. Repli sur l'ancien calcul si l'application ne fournit pas la liste des contrats.
+    const list=typeof h?.contracts==='function'?h.contracts(ops):ops.map(o=>({year:o.year?Number(o.year):null,referential:o.referential,kind:o.status==='cancelled'?'annule':''}));
+    const by=(key)=>{ const m=new Map(); list.forEach(c=>{ const k=key(c); if(k==null||k==='') return; const x=m.get(k)||{name:String(k),total:0,cancelled:0}; x.total++; if(c.kind) x.cancelled++; m.set(k,x); }); return [...m.values()]; };
+    model.years=by(c=>c.year||null).sort((a,b)=>a.name.localeCompare(b.name));
+    model.referentials=by(c=>refName(c.referential)).sort((a,b)=>b.total-a.total);
+    model.total=list.length; model.cancelled=list.filter(c=>c.kind).length; model.annule=list.filter(c=>c.kind==='annule').length; model.abandonne=list.filter(c=>c.kind==='abandonne').length; model.unit='contrats';
   }
   else if(type==='moaVolume'){
     const fam=new Map(), cli=new Map();
@@ -180,8 +183,9 @@ function html(type,model,h){
     const rate=x=>x.total?x.cancelled/x.total*100:0, mx=Math.max(1,...[...model.years,...model.referentials].map(rate));
     const block=(t,items)=>`<div class="an-card card"><h3>${esc(t)}</h3>${items.length?bars(items,{value:rate,max:mx,label:x=>esc(x.name),fmt:x=>pc(x.cancelled,x.total),sub:x=>`${frSmart(x.cancelled)} / ${frSmart(x.total)}`,color:'#b0413e'}):empty('Aucune donnée.')}</div>`;
     const cols=[model.showYear!==false&&block('Par année',model.years),model.showReferential!==false&&block('Par référentiel',model.referentials)].filter(Boolean);
-    return `${head(model.title,model.subtitle,'','Taux = opérations annulées ou abandonnées / opérations de la période ou du référentiel.')}
-      <div class="an-kpis">${kpi('TAUX D’ABANDON',pc(model.cancelled,model.total),'sur l’ensemble des opérations')}${kpi('OPÉRATIONS ABANDONNÉES',frSmart(model.cancelled),'annulées ou abandonnées')}${kpi('OPÉRATIONS',frSmart(model.total),'au total')}</div>
+    const u=model.unit==='contrats';
+    return `${head(model.title,model.subtitle,'',u?'Taux = contrats annulés ou abandonnés / contrats de la période ou du référentiel (statut du contrat).':'Taux = opérations annulées ou abandonnées / opérations de la période ou du référentiel.')}
+      <div class="an-kpis">${kpi('TAUX D’ANNULATION ET D’ABANDON',pc(model.cancelled,model.total),u?'sur l’ensemble des contrats':'sur l’ensemble des opérations')}${kpi(u?'CONTRATS ANNULÉS OU ABANDONNÉS':'OPÉRATIONS ABANDONNÉES',frSmart(model.cancelled),u?`${frSmart(model.annule||0)} annulés · ${frSmart(model.abandonne||0)} abandonnés`:'annulées ou abandonnées')}${kpi(u?'CONTRATS':'OPÉRATIONS',frSmart(model.total),'tous statuts')}</div>
       <div class="an-grid an-cols-${cols.length||1}">${cols.join('')}</div>`;
   }
   if(type==='moaVolume'){
@@ -282,7 +286,7 @@ function html(type,model,h){
 function controls(type,model,h){
   const {field,selectField,toggleField,esc,frSmart}=h, p=k=>`${type}.${k}`;
   const texts=`<div class="control-section"><h3>Textes</h3>${field('Titre',p('title'),'text')}${field('Sous-titre',p('subtitle'),'text')}</div>`;
-  if(type==='abandonRate') return texts+`<div class="control-section"><h3>Affichage</h3>${toggleField('Par année',p('showYear'))}${toggleField('Par référentiel',p('showReferential'))}<p class="help">Statut « annulé » ou « abandonné » de l’évaluation. Année : colonne Année, sinon date de création.</p></div>`;
+  if(type==='abandonRate') return texts+`<div class="control-section"><h3>Affichage</h3>${toggleField('Par année',p('showYear'))}${toggleField('Par référentiel',p('showReferential'))}<p class="help">Contrats au statut « Annulé » ou « Abandonné » (statut du contrat). Année : date de création du contrat, sinon année de l’opération.</p></div>`;
   if(type==='moaVolume') return texts+`<div class="control-section"><h3>Affichage</h3>${selectField('Mesure',p('metric'),[{value:'operations',label:'Nombre d’opérations'},{value:'dwellings',label:'Nombre de logements'}])}${(()=>{ const n=Math.round(Number(model.topN))||12, pre=[3,5,10,15,20]; return `<div class="field"><label>Clients affichés</label><select data-bind="${p('topN')}">${pre.map(v=>`<option value="${v}"${v===n?' selected':''}>TOP ${v}</option>`).join('')}${pre.includes(n)?'':`<option value="${n}" selected>TOP ${n} (personnalisé)</option>`}</select></div>`; })()}${field('TOP : nombre libre (1 à 50)',p('topN'),'number',{step:'1',min:1,max:50})}<p class="help">Famille : colonne « Maître d’ouvrage : Hiérarchie » / « Type MOA ».</p></div>`;
   if(type==='certEvolution'){ const kind=model.kind==='performance'?'performance':'mention', list=model.series?.[kind]||[];
     return texts+`<div class="control-section"><h3>Données</h3>${selectField('Suivre',p('kind'),[{value:'mention',label:'Mentions et labels'},{value:'performance',label:'Performances et niveaux'}])}${selectField('Valeur',p('display'),[{value:'count',label:'Nombre d’opérations'},{value:'share',label:'Part des opérations de l’année'}])}</div>
