@@ -541,6 +541,7 @@ const MAP_GEOJSON_URLS = [
     defaults[type] = { ...defaults[type], ...clone(bilan.defaults[type]) };
   });
   defaults.bilanWorkbook = null;
+  defaults.chartTable = { title: 'Table des graphiques' }; // V29.37 : slide obligatoire (fin de présentation)
 
   const focused = window.OBSFocusedSlides;
   const legacyGroups = {
@@ -741,6 +742,7 @@ const MAP_GEOJSON_URLS = [
     if (!order.some(id => typeOf(id) === 'mentionList')) { order.splice(insertAt, 0, 'mentionList'); }
   };
   ensureNewDefaultSlides();
+  ctEnsureOrder(); // V29.37 : Table des graphiques toujours présente, en fin de présentation
   let activeTab = state.presentation.order[0] || 'cover';
   let mapGeoJSON = null;
   let mapLoadPromise = null;
@@ -820,6 +822,7 @@ const MAP_GEOJSON_URLS = [
     const custom = String(state.presentation?.tabNames?.[tabId] || '').trim();
     if (custom) return custom;
     const type = tabType(tabId);
+    if (type === 'chartTable') { const n = (state.presentation.order || []).filter(id => tabType(id) === 'chartTable').length, p = ctPageOf(tabId); return `Table des graphiques${n > 1 ? ` (${p}/${n})` : ''}`; }
     return TEMPLATE_CATALOG.find(item => item.type === type)?.label || type;
   }
   function blankModel(tabId) {
@@ -969,12 +972,13 @@ const MAP_GEOJSON_URLS = [
     return `${index}. ${tabLabel(tabId)}`;
   }
   function renderTabsNav() {
+    ctEnsureOrder(); // V29.37 : Table des graphiques toujours en dernier
     const order = state.presentation.order || [];
     tabsNav.innerHTML = order.map((tabId, index) => `
       <div class="tab ${tabId === activeTab ? 'active' : ''}" data-tab="${esc(tabId)}" draggable="true" role="button" tabindex="0" aria-label="${esc(tabLabel(tabId))}">
         <span class="tab-label">${esc(renumberedTabTitle(tabId, index))}</span>
-        <button class="tab-dup" type="button" data-dup-tab="${esc(tabId)}" title="Dupliquer cette slide juste après" aria-label="Dupliquer ${esc(tabLabel(tabId))}">⧉</button>
-        <button class="tab-close" type="button" data-close-tab="${esc(tabId)}" title="Supprimer cette slide" aria-label="Supprimer ${esc(tabLabel(tabId))}">×</button>
+        ${isChartTable(tabId) ? '<span class="tab-lock" title="Slide obligatoire : toujours en fin de présentation et dans les exports">🔒</span>' : `<button class="tab-dup" type="button" data-dup-tab="${esc(tabId)}" title="Dupliquer cette slide juste après" aria-label="Dupliquer ${esc(tabLabel(tabId))}">⧉</button>
+        <button class="tab-close" type="button" data-close-tab="${esc(tabId)}" title="Supprimer cette slide" aria-label="Supprimer ${esc(tabLabel(tabId))}">×</button>`}
       </div>`).join('');
     refreshTabsArray();
     bindTabInteractions();
@@ -992,6 +996,7 @@ const MAP_GEOJSON_URLS = [
     if (shouldScroll) document.getElementById('slideViewport')?.scrollTo({top:0,left:0,behavior:'smooth'});
   }
   function removeTab(tabId) {
+    if (isChartTable(tabId)) { toast('La Table des graphiques est obligatoire : elle reste en fin de présentation.'); return; }
     const order = state.presentation.order || [];
     if (order.length <= 1) { toast('La présentation doit conserver au moins une slide.'); return; }
     const idx = order.indexOf(tabId);
@@ -1013,6 +1018,7 @@ const MAP_GEOJSON_URLS = [
   }
   // V29.32 : duplication d'une slide, insérée juste après l'originale (réglages, textes, filtres et nom de l'onglet copiés)
   function duplicateTab(tabId) {
+    if (isChartTable(tabId)) return;
     const order = state.presentation.order || [], idx = order.indexOf(tabId);
     if (idx < 0) return;
     saveTabData(activeTab);
@@ -1271,6 +1277,7 @@ const MAP_GEOJSON_URLS = [
     return out;
   }
   function saveState() {
+    saveState.rev = (saveState.rev || 0) + 1; // V29.37 : la Table des graphiques se recalcule après toute modification
     saveTabData(activeTab);
     ensureInstanceData();
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(slimStateForStorage(state))); }
@@ -3134,6 +3141,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if (tabType(activeTab) === 'mentionList') controls.innerHTML = renderRankedListControls('mentionList', 'Mention');
     if (tabType(activeTab) === 'cityList') controls.innerHTML = renderCityListControls();
     if (tabType(activeTab) === 'communeMap') controls.innerHTML = renderCommuneMapControls();
+    if (tabType(activeTab) === 'chartTable') controls.innerHTML = renderChartTableControls();
     if (ANALYTICS_TYPES.includes(tabType(activeTab))) controls.innerHTML = window.OBSAnalytics.controls(tabType(activeTab), state[tabType(activeTab)], {field, selectField, toggleField, esc, frSmart});
     if (tabType(activeTab) === 'map') {
       controls.innerHTML = renderMapControls();
@@ -3184,6 +3192,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if (tabType(activeTab) === 'mentionList') slide.innerHTML = renderRankedListSlide('mentionList');
     if (tabType(activeTab) === 'cityList') slide.innerHTML = renderCityListSlide();
     if (tabType(activeTab) === 'communeMap') slide.innerHTML = renderCommuneMapSlide();
+    if (tabType(activeTab) === 'chartTable') slide.innerHTML = renderChartTableSlide();
     if (ANALYTICS_TYPES.includes(tabType(activeTab))) slide.innerHTML = window.OBSAnalytics.html(tabType(activeTab), state[tabType(activeTab)], {esc, frSmart, fr, head});
     if (tabType(activeTab) === 'tunnel') slide.innerHTML = renderTunnelSlide();
     if (tabType(activeTab) === 'evolution') slide.innerHTML = renderEvolutionSlide();
@@ -3196,8 +3205,9 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if (fromBilan) slide.innerHTML = bilan.html(tabType(activeTab), state[tabType(activeTab)], bilanBookFor(tabType(activeTab)), { esc, head });
     dataRenderSlideFilterToolbar();
     // V29.10 : la couverture n'a ni logo ni mention « Confidentiel » (le bandeau porte déjà le logo).
-    if (!isFocused && !['cover','nexityMap','nexityPodium','carbonDistribution','requirements'].includes(tabType(activeTab))) slide.innerHTML += renderGlobalSlideBranding(true);
+    if (!isFocused && !['cover','nexityMap','nexityPodium','carbonDistribution','requirements','chartTable'].includes(tabType(activeTab))) slide.innerHTML += renderGlobalSlideBranding(true);
     try { const pl = renderPerimeterLine(type, state[type]); if (pl) slide.innerHTML += pl; } catch (err) { console.warn('Obslide : ligne de périmètre', err); }
+    if (type === 'chartTable') ctFit();
     const slideClasses = {
       cover: 'cover-slide',
       labels: 'labels-slide',
@@ -3217,6 +3227,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       mentionList: 'moa-list-slide mention-list-slide',
       cityList: 'city-list-slide',
       communeMap: 'map-slide commune-map-slide',
+      chartTable: 'chart-table-slide',
       ...Object.fromEntries(ANALYTICS_TYPES.map(t => [t, 'analytics-slide'])),
       tunnel: 'tunnel-slide',
       evolution: 'evolution-slide',
@@ -3323,9 +3334,244 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const obs = String(dataLaunchScope?.summary || '').replace(/\s+/g, ' ').trim();
     if (obs && dataRuntime.mode === 'observatoire' && !dataScopeAll) parts.push(`Filtres Observatoire : ${obs.length > 90 ? obs.slice(0, 89) + '…' : obs}`);
     parts.push(`${frSmart(per.n)} opération${per.n > 1 ? 's' : ''}`, `panel ${dataRuntime.anonymized ? 'anonymisé' : per.fp}`);
+    try { ctRegister(per, f, [ctText(model?.title || '') || tabLabel(activeTab)]); clearTimeout(ctRegister.t); ctRegister.t = setTimeout(ctSaveRegistry, 1500); } catch {}
     const text = 'Périmètre · ' + parts.join(' · ');
     return `<div class="slide-perimeter-line" title="${esc(text)}">${esc(text)}</div>`;
   }
+
+  /* ---------- V29.37 : « Table des graphiques » (obligatoire) et registre des codes panel ----------
+     Dernière(s) slide(s) de toute présentation, présente(s) dans tous les exports de plusieurs slides (classeur PDF,
+     Google Slides / PowerPoint). Pour chaque slide : titre, source(s), filtres et périmètre (code panel), réglages
+     appliqués (lus dans le panneau de réglages de la slide, comme l'utilisateur les voit). Objectif : qu'une autre
+     personne retrouve les mêmes chiffres en réappliquant les mêmes filtres sur la même source.
+     Le code panel (empreinte des opérations retenues) ne se « décode » pas : chaque panel rencontré est noté dans un
+     registre local (navigateur) avec sa source et ses filtres (100 codes au plus) ; le bouton « Code panel » le consulte. */
+  // Déclarations de fonctions (hissées) : ctEnsureOrder sert dès le démarrage, avant cette partie du fichier.
+  function isChartTable(id) { return tabType(id) === 'chartTable'; }
+  function ctPageOf(id) { const m = /-p(\d+)$/.exec(String(id || '')); return m ? Number(m[1]) : 1; }
+  const CT_VERSION = '29.37.0';
+  const CT_SKIP = /^(textes|texte \d|nom & textes|textes des encarts|textes sur la diapositive|informations compl|contr[ôo]le des chiffres|coller|importer|.*saisie manuelle|slide vide|filtres de la slide|liste moa|lecture et p[ée]rim[èe]tre)/i;
+  let ctView = null;          // {entries, global, pages, scope} — calculé à l'affichage de la table ou avant un export
+  let ctScopeOverride = null; // export « slide active » : la table ne décrit que la slide exportée
+  // Ordre : les pages de la table sont toujours en fin de présentation (jamais supprimables, jamais dupliquées).
+  function ctEnsureOrder(pages = null) {
+    const order = state.presentation.order || (state.presentation.order = []);
+    const cur = order.filter(isChartTable), n = Math.max(1, pages ?? cur.length ?? 1);
+    const ids = Array.from({ length: n }, (_, i) => i ? `chartTable-p${i + 1}` : 'chartTable');
+    const rest = order.filter(id => !isChartTable(id));
+    state.presentation.instances ||= {};
+    ids.forEach((id, i) => { if (i) state.presentation.instances[id] = 'chartTable'; });
+    Object.keys(state.presentation.instances).forEach(id => { if (state.presentation.instances[id] === 'chartTable' && !ids.includes(id)) delete state.presentation.instances[id]; });
+    const changed = rest.length + ids.length !== order.length || ids.some((id, i) => order[rest.length + i] !== id);
+    if (changed) { order.splice(0, order.length, ...rest, ...ids); ensureInstanceData(); }
+    return changed;
+  }
+  const ctText = v => String(v ?? '').replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  const ctDay = t => { const d = t instanceof Date ? t : new Date(t); return isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }); };
+  const ctWhen = t => { const d = t instanceof Date ? t : new Date(t); return isNaN(d) ? '' : `${ctDay(d)} ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`; };
+  function ctList(sel, all, none, max = 60) {
+    if (!Array.isArray(sel)) return all;
+    if (!sel.length) return none;
+    const s = [...sel].map(String).sort(dataNaturalSort);
+    return s.length > max ? `${s.slice(0, max).join(', ')} … (${s.length} valeurs ; liste complète dans la sauvegarde .json)` : s.join(', ');
+  }
+  // Source principale des données (même texte pour toutes les slides reliées aux données).
+  function ctDataSource() {
+    if (!dataRuntime.connected) return null;
+    const r = dataRuntime, src = r.sources || {}, out = [];
+    if (r.mode === 'observatoire') {
+      out.push('Observatoire du bâtiment durable, bouton « Générateur de rapports »' + (dataScopeAll ? ' — case « Limiter au périmètre Observatoire » décochée (tous les contrats)' : ' — périmètre de l’Observatoire'));
+      const s = src.sheet || {};
+      if (s.spreadsheet || s.sheet) out.push(`Classeur Google Sheet « ${s.spreadsheet || '?'} », onglet « ${s.sheet || 'OPERATIONS'} »${s.modifiedAt ? `, modifié le ${ctWhen(s.modifiedAt)}` : ''}${s.readAt ? `, lu le ${ctWhen(s.readAt)}` : ''}${s.scriptVersion ? ` (script OPERATIONS ${s.scriptVersion})` : ''}`);
+      else out.push('Nom du classeur non transmis par l’Observatoire (Observatoire antérieur à V6.72).');
+      if (src.observatoireVersion) out.push(`Observatoire ${src.observatoireVersion}`);
+      const rc = src.recoll;
+      if (rc) out.push(`Complément TotalRecoll${rc.sentAt ? ` envoyé le ${ctWhen(rc.sentAt)}` : ''} : ${(rc.files || []).length ? rc.files.map(f => `« ${f} »`).join(', ') : 'noms de fichiers non transmis'}${rc.contracts ? ` ; fichier contrats « ${rc.contracts} »` : ''}`);
+      const obs = String(dataLaunchScope?.summary || '').replace(/\s+/g, ' ').trim();
+      if (obs) out.push(`Filtres appliqués dans l’Observatoire : ${obs}`);
+      if (src.requirements) out.push(`Exigences : ${src.requirements}`);
+    } else if (r.mode === 'local') out.push(`Fichier OPERATIONS importé « ${r.sourceFile || '?'} »${r.sourceSheet ? `, feuille « ${r.sourceSheet} »` : ''}`);
+    else if (r.mode === 'appsScript') out.push(`Google Apps Script ${r.sourceUrl || ''}, onglet « ${r.sourceTab || 'OPERATIONS'} »`);
+    else if (r.mode === 'googleSheet') out.push(`Google Sheet public ${r.sourceUrl || ''}, onglet « ${r.sourceTab || 'OPERATIONS'} »`);
+    else if (r.mode === 'paste') out.push('Tableau d’opérations collé depuis Excel (non conservé : garder le classeur d’origine)');
+    else if (r.mode === 'demo') out.push('Démonstration intégrée (données fictives)');
+    else out.push(`Source : ${r.mode}`);
+    const d = dataObservedDates(), nOps = r.operations.length;
+    out.push(`Base reçue : ${frSmart(nOps)} opération${nOps > 1 ? 's' : ''}, chargée le ${ctWhen(r.loadedAt || d.loaded)}${d.max ? ` ; dernière date observée ${ctDay(d.max)}` : ''}${r.anonymized ? ' ; données anonymisées (pas de code panel)' : ''}`);
+    const ov = Object.keys(state.dataOverrides || {}).length;
+    if (ov) out.push(`Valeurs complétées à la main dans Obslide (« Compléter ») : ${ov} opération${ov > 1 ? 's' : ''} (détail dans la sauvegarde .json)`);
+    return out;
+  }
+  // Fichiers importés dans le modèle d'une slide (panier, tableau carbone, exigences, cartes Nexity…) : clés « source », « fileName »…
+  function ctModelFiles(model) {
+    const out = new Set(), seen = new Set();
+    const walk = (o, depth) => { if (!o || typeof o !== 'object' || depth > 2 || seen.has(o)) return; seen.add(o);
+      for (const [k, v] of Object.entries(o)) {
+        if (typeof v === 'string' && /^(source|sourceName|sourceFile|fileName|importSource|importedFrom|workbookName)$/.test(k) && v.trim() && !/^(data|bilan|manual|auto)$/i.test(v.trim())) out.add(v.trim());
+        else if (v && typeof v === 'object' && !Array.isArray(v)) walk(v, depth + 1);
+      } };
+    walk(model, 0); return [...out];
+  }
+  // Réglages de la slide, lus dans le panneau (libellés tels qu'affichés) ; textes et saisies manuelles exclus.
+  function ctReadControls() {
+    const out = [];
+    controls.querySelectorAll('.control-section').forEach(sec => {
+      if (sec.parentElement?.closest('.control-section')) return;
+      const h = ctText(sec.querySelector('h3')?.textContent || '');
+      if (CT_SKIP.test(h)) return;
+      const items = [], boxes = [];
+      // Section de saisie de valeurs (ex. un nombre par département) : ce sont des données, pas des réglages.
+      const valueTable = sec.querySelectorAll('input[type=number]').length > 8;
+      sec.querySelectorAll('select, input').forEach(el => {
+        if (['text', 'color', 'file', 'range', 'hidden', 'search', 'url', 'button', 'submit'].includes(el.type)) return;
+        if (valueTable && el.type === 'number') return;
+        const lab = ctText(el.closest('label')?.textContent || el.closest('.field')?.querySelector('label')?.textContent || el.getAttribute('aria-label') || el.title || '');
+        if (!lab) return;
+        if (el.type === 'checkbox' || el.type === 'radio') { if (el.type === 'radio' && !el.checked) return; (el.type === 'radio' ? items : boxes).push(el.type === 'radio' ? `${lab}` : [lab, el.checked]); return; }
+        const v = el.tagName === 'SELECT' ? ctText(el.selectedOptions?.[0]?.textContent || el.value) : String(el.value ?? '').trim();
+        items.push(`${lab} : ${v === '' ? '—' : v}`);
+      });
+      if (boxes.length) { const on = boxes.filter(b => b[1]).map(b => b[0]), off = boxes.filter(b => !b[1]).map(b => b[0]);
+        items.push(boxes.length <= 3 ? boxes.map(([l, c]) => `${l} : ${c ? 'oui' : 'non'}`).join(' · ') : !off.length ? `tout coché (${on.length})` : !on.length ? `rien de coché (${off.length})` : off.length <= on.length ? `coché sauf : ${off.join(', ')}` : `coché : ${on.join(', ')}`); }
+      if (items.length) out.push({ section: h, items });
+    });
+    return out;
+  }
+  // Une entrée par slide : activée le temps de lire son modèle et son panneau de réglages (sans redessiner la slide).
+  function ctEntryFor(tabId, index) {
+    const type = tabType(tabId), model = isBlankTab(tabId) ? blankModel(tabId) : state[type];
+    const e = { index, tabId, type, label: renumberedTabTitle(tabId, index), title: ctText(model?.title || '') , sources: [], filters: [], panel: '', params: [] };
+    if (isBlankTab(tabId) || type === 'cover') { e.sources.push('Sans données chiffrées'); return e; }
+    const fromBilan = activeBilanSlide(), book = bilan.TYPES.includes(type) ? bilanBookFor(type) : null;
+    const dataDriven = dataRuntime.connected && (fromBilan ? book !== state.bilanWorkbook : DATA_CONNECTED_TYPES.includes(type));
+    if (fromBilan && book && book === state.bilanWorkbook) {
+      let sheets = []; try { sheets = bilan.readSheets(type, { ...(bilan.defaults[type]?.bilan || {}), ...(model?.bilan || {}) }) || []; } catch {}
+      e.sources.push(`Classeur bilan importé « ${state.bilanWorkbook?.name || 'sans nom'} »${sheets.length ? ` — feuille${sheets.length > 1 ? 's' : ''} lue${sheets.length > 1 ? 's' : ''} : ${sheets.join(', ')}` : ''}${state.bilanWorkbook?.pasted && Object.keys(state.bilanWorkbook.pasted).length ? ` (onglets collés : ${Object.keys(state.bilanWorkbook.pasted).join(', ')})` : ''}`);
+    }
+    if (dataDriven) {
+      const f = dataSlideFilter(model), per = dataPerimeter(model);
+      e.sources.push(fromBilan ? 'Données de la source (voir en-tête), recalculées par Obslide comme le classeur bilan' : 'Données de la source (voir en-tête)');
+      // Filtres de la slide : seuls ceux qui restreignent sont écrits (sinon « aucun »), sur une ligne.
+      const FL = { years: ['Année (création)', 'aucune'], referentials: ['Référentiel', 'aucun'], mentions: ['Mentions', 'aucune'], moas: ['Maître d’ouvrage', 'aucun'], statuses: ['Évaluation, statut', 'aucun'] };
+      const active = Object.entries(FL).filter(([k]) => Array.isArray(f[k])).map(([k, [l, none]]) => `${l} : ${ctList(f[k], '', none)}`);
+      e.filters.push(active.length ? `Filtres de la slide : ${active.join(' · ')}` : 'Filtres de la slide : aucun (toutes les opérations de la source)');
+      e.filters.push(`${frSmart(per.n)} opération${per.n > 1 ? 's' : ''} · ${frSmart(per.contracts)} contrat${per.contracts > 1 ? 's' : ''}`);
+      e.panel = dataRuntime.anonymized ? 'anonymisé' : per.fp;
+      ctRegister(per, f, [e.title || tabLabel(tabId)]);
+    }
+    ctModelFiles(model).forEach(s => e.sources.push(`Fichier importé : « ${s} »`));
+    if (!e.sources.length) e.sources.push('Saisie manuelle dans Obslide (valeurs conservées dans la sauvegarde .json)');
+    e.params = ctReadControls();
+    return e;
+  }
+  function ctCollect(scope = null) {
+    const order = (state.presentation.order || []).filter(id => !isChartTable(id));
+    const ids = scope ? order.filter(id => scope.includes(id)) : order;
+    const keepTab = activeTab; saveTabData(activeTab);
+    const entries = [];
+    try { ids.forEach(id => { activeTab = id; if (!isBlankTab(id)) loadTabData(id); try { renderControls(); entries.push(ctEntryFor(id, order.indexOf(id))); } catch (err) { console.warn('Table des graphiques :', id, err); entries.push({ index: order.indexOf(id), tabId: id, label: renumberedTabTitle(id, order.indexOf(id)), title: '', sources: ['Réglages illisibles : ' + (err.message || err)], filters: [], params: [], panel: '' }); } }); }
+    finally { activeTab = keepTab; if (!isBlankTab(activeTab)) loadTabData(activeTab); renderControls(); }
+    ctSaveRegistry();
+    const global = ctDataSource();
+    return { entries, global, generated: new Date(), pages: ctPaginate(entries, global) };
+  }
+  // Pagination estimée (largeur de colonne / taille de police) : entrées jamais coupées ; ~40 lignes par slide.
+  function ctLines(entry) {
+    const wrap = (text, chars) => Math.max(1, Math.ceil(String(text).length / chars));
+    const src = [...entry.sources, ...entry.filters].reduce((n, t) => n + wrap(t, 72), 0);
+    const prm = entry.params.reduce((n, s) => n + wrap(`${s.section} : ${s.items.join(' · ')}`, 92), 0);
+    return Math.max(wrap(entry.label, 30) + (entry.title ? wrap(entry.title, 34) : 0), src, prm || 1) + .45;
+  }
+  function ctPaginate(entries, global) {
+    const BUDGET = 33, head = global ? global.reduce((n, t) => n + Math.ceil(t.length / 170), 0) + 2.5 : 2, pages = [[]]; let used = head;
+    entries.forEach((e, i) => { const l = ctLines(e); if (pages.at(-1).length && used + l > BUDGET) { pages.push([]); used = 0; } pages.at(-1).push(i); used += l; });
+    return pages;
+  }
+  function ctRefresh(scope = ctScopeOverride) {
+    const v = ctCollect(scope); v.scope = scope;
+    if (!scope && ctEnsureOrder(v.pages.length)) { renderTabsNav(); saveState(); }
+    v.rev = saveState.rev || 0; ctView = v;
+    return v;
+  }
+  function renderChartTableSlide() {
+    const v = ctView && ctView.scope === ctScopeOverride && ctView.rev === (saveState.rev || 0) ? ctView : ctRefresh(), page = Math.min(ctPageOf(activeTab), v.pages.length), idx = v.pages[page - 1] || [];
+    const cell = list => list.map(t => `<div>${esc(t)}</div>`).join('');
+    const rows = idx.map(i => { const e = v.entries[i];
+      return `<tr><td class="ct-n">${esc(e.label.split('.')[0])}</td><td class="ct-slide"><b>${esc(e.label.replace(/^\d+\.\s*/, ''))}</b>${e.title && ctText(e.title) !== ctText(e.label.replace(/^\d+\.\s*/, '')) ? `<div class="ct-sub">${esc(e.title)}</div>` : ''}</td>
+        <td class="ct-src">${cell(e.sources)}${e.filters.length ? `<div class="ct-filters">${cell(e.filters.slice(0, -1))}<div>${esc(e.filters.at(-1))}${e.panel ? ` · <span class="ct-panel">code panel <b>${esc(e.panel)}</b></span>` : ''}</div></div>` : ''}</td>
+        <td class="ct-prm">${e.params.length ? e.params.map(s => `<div><span class="ct-sec">${esc(s.section)}</span> ${esc(s.items.join(' · '))}</div>`).join('') : '<div class="ct-none">Réglages par défaut</div>'}</td></tr>`; }).join('');
+    const head = page === 1 ? `<div class="ct-global"><div class="ct-gtitle">Source des données</div>${v.global ? v.global.map(t => `<div>${esc(t)}</div>`).join('') : '<div>Aucune source connectée : valeurs saisies ou importées dans Obslide (voir chaque slide).</div>'}
+      <div class="ct-how">Pour retrouver ces chiffres : ouvrir la même source (ci-dessus), réappliquer les filtres de l’Observatoire, puis charger la sauvegarde Obslide de cette présentation (« Charger ») ou réappliquer les filtres et réglages de chaque slide. Même code panel = mêmes opérations.</div></div>` : '';
+    return `<div class="ct-wrap"><div class="ct-top"><h1>Table des graphiques${v.pages.length > 1 ? ` <small>${page} / ${v.pages.length}</small>` : ''}</h1><div class="ct-meta">Générée le ${esc(ctWhen(v.generated))} · Obslide V${CT_VERSION}${ctScopeOverride ? ' · slide exportée seule' : ''}</div></div>${head}
+      <table class="ct-table"><thead><tr><th>N°</th><th>Slide</th><th>Source, filtres et périmètre</th><th>Réglages appliqués</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  // Sécurité : si une page déborde malgré l'estimation, la police est réduite par paliers (jamais sous 10,5 px).
+  function ctFit() { const w = slide.querySelector('.ct-wrap'); if (!w) return; let fs = 13.5;
+    while (w.scrollHeight > w.clientHeight + 1 && fs > 10.5) { fs -= .5; w.style.setProperty('--ct-fs', fs + 'px'); } }
+  function renderChartTableControls() {
+    return `<div class="control-section"><h3>Table des graphiques</h3><p class="help">Slide obligatoire, toujours en fin de présentation et dans tous les exports de plusieurs slides (classeur PDF, Google Slides / PowerPoint). Elle se met à jour seule ; une page est ajoutée si la liste ne tient pas sur une slide.</p>
+      <div class="map-control-actions"><button type="button" class="btn btn-primary btn-small" data-ct-refresh="1">Mettre à jour</button><button type="button" class="btn btn-secondary btn-small" data-panel-lookup="1">Rechercher un code panel</button></div></div>`;
+  }
+
+  // Registre des panels (navigateur, clé obslide.panels.v1) : code → source, filtres, effectifs, slides, dates. 100 codes au plus.
+  const PANEL_KEY = 'obslide.panels.v1';
+  let panelRegistry = null, panelDirty = false;
+  const panelLoad = () => { if (!panelRegistry) { try { panelRegistry = JSON.parse(localStorage.getItem(PANEL_KEY) || '{}') || {}; } catch { panelRegistry = {}; } } return panelRegistry; };
+  function ctRegister(per, f, slides = []) {
+    if (!per?.fp || dataRuntime.anonymized || !per.n) return;
+    const reg = panelLoad(), now = new Date().toISOString(), cur = reg[per.fp];
+    const filt = Object.fromEntries(DATA_SLIDE_FILTER_DEFS.map(d => [d.key, Array.isArray(f?.[d.key]) ? f[d.key].map(String).slice(0, 80) : null]));
+    const src = (ctDataSource() || []).filter(t => !/^Base reçue|^Valeurs complétées/.test(t)).join(' | ').slice(0, 800);
+    const e = cur || { fp: per.fp, first: now };
+    const sl = [...new Set([...(e.slides || []), ...slides.filter(Boolean)])].slice(-12);
+    const same = cur && cur.n === per.n && cur.src === src && JSON.stringify(cur.filters) === JSON.stringify(filt) && sl.length === (cur.slides || []).length && now.slice(0, 10) === String(cur.last).slice(0, 10);
+    if (same) return;
+    reg[per.fp] = { ...e, last: now, n: per.n, contracts: per.contracts, filters: filt, scope: dataScopeAll ? 'tous' : 'observatoire', src, slides: sl };
+    const keys = Object.keys(reg); if (keys.length > 100) keys.sort((a, b) => String(reg[a].last).localeCompare(String(reg[b].last))).slice(0, keys.length - 100).forEach(k => delete reg[k]);
+    panelDirty = true;
+  }
+  function ctSaveRegistry() { if (!panelDirty) return; panelDirty = false; try { localStorage.setItem(PANEL_KEY, JSON.stringify(panelRegistry)); } catch (err) { console.warn('Registre des panels non enregistré (stockage plein)', err); } }
+  // Recherche : registre + slides de la présentation ouverte dont le périmètre a ce code (recalculé à l'instant).
+  function panelLookup(code) {
+    const c = String(code || '').trim().toUpperCase().replace(/^PANEL\s*/, '');
+    const reg = panelLoad()[c] || null, live = [];
+    if (dataRuntime.connected && !dataRuntime.anonymized) (state.presentation.order || []).forEach((id, i) => {
+      if (isBlankTab(id) || isChartTable(id) || !DATA_CONNECTED_TYPES.includes(tabType(id))) return;
+      const m = id === activeTab ? state[tabType(id)] : state.presentation.instanceData?.[id]; if (!m) return;
+      try { const per = dataPerimeter(m); if (per.fp === c) live.push({ label: renumberedTabTitle(id, i), per, f: dataSlideFilter(m) }); } catch {}
+    });
+    return { code: c, reg, live };
+  }
+  function panelLookupHtml(r) {
+    if (!r.code) return '<p class="help">Saisis le code affiché en bas des slides, après « panel » (6 caractères, ex. 81GXIZ).</p>';
+    const fl = f => DATA_SLIDE_FILTER_DEFS.map(d => `<li><b>${esc(d.label)}</b> : ${esc(ctList(f?.[d.key], d.key === 'mentions' || d.key === 'years' ? 'toutes' : 'tous', 'aucun'))}</li>`).join('');
+    let h = '';
+    if (r.live.length) { const p = r.live[0];
+      h += `<section class="pl-card"><h4>Dans la présentation ouverte</h4><p>${r.live.map(x => esc(x.label)).join(' · ')}</p><ul>${fl(p.f)}<li><b>Effectif</b> : ${frSmart(p.per.n)} opérations · ${frSmart(p.per.contracts)} contrats</li></ul>
+        <p class="help">Source actuelle :</p><ul>${(ctDataSource() || []).map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>`; }
+    if (r.reg) { const g = r.reg;
+      h += `<section class="pl-card"><h4>Registre de ce navigateur</h4><p>Vu pour la première fois le ${esc(ctWhen(g.first))}, dernière fois le ${esc(ctWhen(g.last))}${g.slides?.length ? ` · slides : ${esc(g.slides.join(', '))}` : ''}</p>
+        <ul>${fl(g.filters)}<li><b>Effectif</b> : ${frSmart(g.n)} opérations · ${frSmart(g.contracts || 0)} contrats</li><li><b>Périmètre</b> : ${g.scope === 'tous' ? 'tous les contrats (case « Limiter au périmètre Observatoire » décochée)' : 'périmètre de l’Observatoire'}</li></ul>
+        <p class="help">Source à ce moment-là :</p><ul>${String(g.src || '—').split(' | ').map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>`; }
+    if (!h) h = `<p class="help">Code « ${esc(r.code)} » inconnu de ce navigateur et absent de la présentation ouverte. Le code est une empreinte des opérations retenues : il ne se décode pas. Chercher dans la « Table des graphiques » du document où il apparaît (source, filtres et réglages y sont écrits), ou ouvrir la sauvegarde Obslide correspondante.</p>`;
+    return h;
+  }
+  function openPanelLookup(prefill = '') {
+    let dlg = document.getElementById('panelLookupDlg');
+    if (!dlg) {
+      dlg = document.createElement('dialog'); dlg.id = 'panelLookupDlg'; dlg.className = 'bilan-import-dialog panel-lookup';
+      dlg.innerHTML = `<h2>Retrouver un code panel</h2><form method="dialog" class="pl-form"><input id="panelLookupInput" type="search" maxlength="12" placeholder="ex. 81GXIZ" aria-label="Code panel" autocomplete="off"><button class="btn btn-secondary" value="close">Fermer</button></form><div id="panelLookupOut" class="pl-out"></div>`;
+      document.body.appendChild(dlg);
+      const inp = dlg.querySelector('#panelLookupInput'), out = dlg.querySelector('#panelLookupOut');
+      inp.addEventListener('input', () => { ctSaveRegistry(); out.innerHTML = panelLookupHtml(panelLookup(inp.value)); });
+    }
+    dlg.querySelector('#panelLookupInput').value = prefill; dlg.querySelector('#panelLookupOut').innerHTML = panelLookupHtml(panelLookup(prefill));
+    if (!dlg.open) dlg.showModal(); dlg.querySelector('#panelLookupInput').focus();
+  }
+  document.addEventListener('click', e => {
+    if (e.target.closest('[data-panel-lookup]')) { e.preventDefault(); openPanelLookup(); }
+    else if (e.target.closest('[data-ct-refresh]')) { e.preventDefault(); ctView = null; renderSlide(); }
+  });
 
   function sortedPositiveItems(items) {
     return [...(items || [])].map(item => ({name:String(item?.name || '').trim(), value:Math.max(0,num(item?.value))})).filter(item => item.name).sort((a,b)=>b.value-a.value);
@@ -6941,7 +7187,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if (focused.supported(type)) return nativeSlidePngBlob();
     if (type === 'map') return mapSlidePngBlob();
     if (type === 'communeMap') { await communeMapReady(); return html2CanvasSlidePngBlob(); }
-    if (activeBilanSlide() || type === 'socialZoning' || type === 'cityList' || ANALYTICS_TYPES.includes(type)) return html2CanvasSlidePngBlob();
+    if (activeBilanSlide() || type === 'socialZoning' || type === 'cityList' || type === 'chartTable' || ANALYTICS_TYPES.includes(type)) return html2CanvasSlidePngBlob();
     if (isBlankTab(activeTab) || ['cover','tunnel','equipments','envelope','evolution','heatingMatrix','ecsMatrix','carbon','dpe','labels','stakeholderSplit','moaList','performanceList','mentionList'].includes(type)) {
       return legacyCanvasSlidePngBlob();
     }
@@ -7354,11 +7600,12 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     }
     // V29.18 : slides dessinées dans le DOM (pas de traceur Canvas) : capture de la slide.
     if (tabType(activeTab) === 'communeMap') await communeMapReady();
-    if (activeBilanSlide() || ['socialZoning','cityList','communeMap',...ANALYTICS_TYPES].includes(tabType(activeTab))) return pngBlobToJpegDescriptor(await html2CanvasSlidePngBlob());
+    if (activeBilanSlide() || ['socialZoning','cityList','communeMap','chartTable',...ANALYTICS_TYPES].includes(tabType(activeTab))) return pngBlobToJpegDescriptor(await html2CanvasSlidePngBlob());
     return legacyCanvasSlideJpegDescriptor(1600, 900, 0.92);
   }
 
   async function exportWorkbookPdfBlob(onProgress = null) {
+    saveTabData(activeTab); ctScopeOverride = null; ctRefresh(); renderTabsNav(); // V29.37 : table à jour, en dernière(s) page(s)
     const originalTab=activeTab;
     const orderedTabs=tabs.map(tab=>tab.dataset.tab);
     const images=[];
@@ -7541,6 +7788,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     root.className = 'print-root';
     doc.body.appendChild(root);
 
+    saveTabData(activeTab); ctScopeOverride = null; ctRefresh(); renderTabsNav(); // V29.37 : Table des graphiques à jour, en fin de classeur
     const originalTab = activeTab;
     const orderedTabs = [...state.presentation.order];
     const objectUrls = [];
@@ -7625,7 +7873,11 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       const previousTab=activeTab;
       const previousScroll={x:window.scrollX,y:window.scrollY,previewTop:slideViewport?.scrollTop||0,previewLeft:slideViewport?.scrollLeft||0,control:document.querySelector('.control-panel')?.scrollTop||0};
       const previousLabel=exportGoogleSlidesBtn.textContent;
-      const selected=exportGoogleSlidesMode?.value==='active'?[activeTab]:[...(state.presentation.order||[])];
+      // V29.37 : la Table des graphiques est toujours exportée ; en « slide active », elle ne décrit que cette slide.
+      saveTabData(activeTab);
+      const onlyActive=exportGoogleSlidesMode?.value==='active'&&!isChartTable(activeTab);
+      ctScopeOverride=onlyActive?[activeTab]:null; ctRefresh(); if(!onlyActive)renderTabsNav();
+      const selected=onlyActive?[activeTab,'chartTable']:[...(state.presentation.order||[])];
       try{
         if(!window.OBSGoogleSlidesExporter)throw new Error('Module Google Slides absent. Recharge la page.');
         saveTabData(activeTab);
@@ -7652,6 +7904,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
         console.error('Export Google Slides:',err);
         toast(`Échec export Google Slides : ${err.message||'Erreur inconnue'}`);
       }finally{
+        ctScopeOverride=null; ctView=null;
         activeTab=previousTab;
         loadTabData(activeTab);
         renderSlide();renderControls();renderTabsNav();
@@ -7807,7 +8060,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       try{
         dataSnapshotManual();
         dataRuntime.connected=true;dataRuntime.mode='observatoire';dataRuntime.sourceUrl='';dataRuntime.sourceTab='OPERATIONS';
-        dataRuntime.operations=others.length?[...ops,...others]:ops;dataRuntime.filtered=[...ops];dataRuntime.filters={};dataRuntime.anonymized=!!d.anonymized;
+        dataRuntime.operations=others.length?[...ops,...others]:ops;dataRuntime.filtered=[...ops];dataRuntime.filters={};dataRuntime.anonymized=!!d.anonymized;dataRuntime.sources=d.sources&&typeof d.sources==='object'?d.sources:null;dataRuntime.loadedAt=new Date().toISOString();dataRuntime.sourceFile='';
         // Les opérations reçues sont déjà celles du périmètre : il est recalé sur leurs codes (pseudonymes compris).
         dataLaunchScope={...(dataLaunchScope||{}),summary:d.summary||dataLaunchScope?.summary||'',operationCodes:ops.map(o=>String(o.code||'')).filter(Boolean)};
         dataLaunchScope._codeSet=new Set(dataLaunchScope.operationCodes.map(v=>dataNorm(v)));
@@ -8235,7 +8488,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     // V29.19.1 : le pont de l'Observatoire refuse toute lecture directe (données réservées à l'Observatoire). Si les données
     // viennent de l'Observatoire, « Connecter / actualiser » les lui redemande au lieu d'appeler le pont.
     if(dataRuntime.mode==='observatoire'&&dataRuntime.connected&&!options.forceSource){ if(!dataRequestObservatoireData()) dataFeedback(DATA_DIRECT_READ_HELP,true); else dataFeedback('Données redemandées à l’Observatoire…'); return; }
-    const mode=document.getElementById('dataMode').value,url=document.getElementById('dataUrl').value.trim(),tab=document.getElementById('dataTab').value.trim()||'OPERATIONS';const silentAuto=!!options.auto;dataFeedback('Chargement de la source…');try{let ops=[];dataRuntime.zone123Status=null;if(mode==='demo')ops=dataBuildDemo();else if(mode==='paste'){const raw=document.getElementById('dataPaste')?.value||'';if(!raw.trim()){if(silentAuto){dataFeedback('Tableau collé : recolle le tableau d’opérations pour le recharger (il n’est pas conservé d’une session à l’autre).');return;}throw new Error('Colle le tableau d’opérations copié depuis Excel (ligne d’en-têtes comprise).');}ops=dataRowsToOperations(dataParsePasted(raw));}else if(mode==='appsScript'){if(!url)throw new Error('Colle l’URL /exec de ton Apps Script.');const res=await fetch(url,{cache:'no-store'});if(!res.ok){const e=new Error(`HTTP ${res.status}`);e.httpStatus=res.status;e.sourceMode=mode;throw e;}const json=await res.json();if(json&&json.ok===false)throw new Error(json.error||'Erreur Apps Script');dataRuntime.zone123Status=json?.zone123Status||null;const rows=Array.isArray(json)?json:(json.operations||json.data||[]);ops=dataRowsToOperations(rows);}else{if(!url)throw new Error('Colle l’URL du Google Sheet public.');const res=await fetch(dataGoogleCsvUrl(url,tab),{cache:'no-store'});if(!res.ok){const e=new Error(`HTTP ${res.status}`);e.httpStatus=res.status;e.sourceMode=mode;throw e;}ops=dataRowsToOperations(dataParseCSV(await res.text()));}if(!ops.length)throw new Error('Aucune opération reconnue dans la source. Vérifie les en-têtes.');dataSnapshotManual();dataRuntime.connected=true;dataRuntime.mode=mode;dataRuntime.anonymized=false;dataRuntime.sourceUrl=url;dataRuntime.sourceTab=tab;dataRuntime.operations=ops;dataRuntime.filtered=[...ops];dataRuntime.filters={};try{localStorage.removeItem(DATA_FILTERS_STORAGE_KEY);}catch{}localStorage.setItem(DATA_SOURCE_STORAGE_KEY,JSON.stringify({mode,url,tab}));dataPopulateFilters();dataSyncViews();dataFeedback(`${ops.length} opérations chargées.${dataFooterRowsDropped?` ${dataFooterRowsDropped} ligne${dataFooterRowsDropped>1?'s':''} de pied de rapport (total, mentions légales) ignorée${dataFooterRowsDropped>1?'s':''}.`:''} Les slides compatibles sont maintenant connectées.`);toast(`${ops.length} opérations connectées.`);}catch(err){console.error(err);
+    const mode=document.getElementById('dataMode').value,url=document.getElementById('dataUrl').value.trim(),tab=document.getElementById('dataTab').value.trim()||'OPERATIONS';const silentAuto=!!options.auto;dataFeedback('Chargement de la source…');try{let ops=[];dataRuntime.zone123Status=null;if(mode==='demo')ops=dataBuildDemo();else if(mode==='paste'){const raw=document.getElementById('dataPaste')?.value||'';if(!raw.trim()){if(silentAuto){dataFeedback('Tableau collé : recolle le tableau d’opérations pour le recharger (il n’est pas conservé d’une session à l’autre).');return;}throw new Error('Colle le tableau d’opérations copié depuis Excel (ligne d’en-têtes comprise).');}ops=dataRowsToOperations(dataParsePasted(raw));}else if(mode==='appsScript'){if(!url)throw new Error('Colle l’URL /exec de ton Apps Script.');const res=await fetch(url,{cache:'no-store'});if(!res.ok){const e=new Error(`HTTP ${res.status}`);e.httpStatus=res.status;e.sourceMode=mode;throw e;}const json=await res.json();if(json&&json.ok===false)throw new Error(json.error||'Erreur Apps Script');dataRuntime.zone123Status=json?.zone123Status||null;const rows=Array.isArray(json)?json:(json.operations||json.data||[]);ops=dataRowsToOperations(rows);}else{if(!url)throw new Error('Colle l’URL du Google Sheet public.');const res=await fetch(dataGoogleCsvUrl(url,tab),{cache:'no-store'});if(!res.ok){const e=new Error(`HTTP ${res.status}`);e.httpStatus=res.status;e.sourceMode=mode;throw e;}ops=dataRowsToOperations(dataParseCSV(await res.text()));}if(!ops.length)throw new Error('Aucune opération reconnue dans la source. Vérifie les en-têtes.');dataSnapshotManual();dataRuntime.connected=true;dataRuntime.mode=mode;dataRuntime.anonymized=false;dataRuntime.sourceUrl=url;dataRuntime.sources=null;dataRuntime.sourceFile='';dataRuntime.loadedAt=new Date().toISOString();dataRuntime.sourceTab=tab;dataRuntime.operations=ops;dataRuntime.filtered=[...ops];dataRuntime.filters={};try{localStorage.removeItem(DATA_FILTERS_STORAGE_KEY);}catch{}localStorage.setItem(DATA_SOURCE_STORAGE_KEY,JSON.stringify({mode,url,tab}));dataPopulateFilters();dataSyncViews();dataFeedback(`${ops.length} opérations chargées.${dataFooterRowsDropped?` ${dataFooterRowsDropped} ligne${dataFooterRowsDropped>1?'s':''} de pied de rapport (total, mentions légales) ignorée${dataFooterRowsDropped>1?'s':''}.`:''} Les slides compatibles sont maintenant connectées.`);toast(`${ops.length} opérations connectées.`);}catch(err){console.error(err);
     if(/lecture directe d[eé]sactiv/i.test(String(err?.message||''))){ dataFeedback(DATA_DIRECT_READ_HELP,true); if(!silentAuto) toast('Ouvre Obslide depuis le bouton « Générateur de rapports » de l’Observatoire.'); return; }
     dataRuntime.connected=false;dataRuntime.operations=[];dataRuntime.filtered=[];dataUpdateBadge();dataUpdateFilterUI();if(Number(err&&err.httpStatus)===404){const kind=mode==='appsScript'?'déploiement Apps Script':'Google Sheet public';dataFeedback(`Source introuvable (HTTP 404) : le ${kind} mémorisé n’est plus accessible. Recolle l’URL active${mode==='appsScript'?' se terminant par /exec':''}, puis clique sur « Connecter / actualiser ». La cartographie et les imports locaux restent disponibles.`,true);if(!silentAuto)toast('Source de données introuvable : vérifie l’URL enregistrée.');return;}dataFeedback(`Erreur : ${err.message||err}`,true);}}
   function dataDisconnect(){dataRuntime.anonymized=false;if(dataRuntime.connected)dataRestoreManual();dataRuntime.connected=false;dataRuntime.mode='manual';dataRuntime.sourceUrl='';dataRuntime.sourceTab='OPERATIONS';dataRuntime.zone123Status=null;dataRuntime.operations=[];dataRuntime.filtered=[];localStorage.removeItem(DATA_SOURCE_STORAGE_KEY);dataUpdateBadge();dataUpdateFilterUI();renderControls();renderSlide();dataFeedback('Mode manuel restauré.');toast('Mode manuel restauré.');}
@@ -8260,6 +8513,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
         const book = await window.OBSNexityXlsx.open(file);
         const index = book.sheets.findIndex(sheet => dataNorm(sheet.name) === 'operations');
         matrix = (await book.readSheet(index < 0 ? 0 : index)).matrix;
+        var sheetName = book.sheets[index < 0 ? 0 : index]?.name || '';
       } else {
         // V29.23.4 : un CSV enregistré par Excel (« CSV séparateur point-virgule ») est en Windows-1252 : décodage de secours.
         const bytes = new Uint8Array(await file.arrayBuffer());
@@ -8281,7 +8535,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       dataSnapshotManual();
       Object.assign(dataRuntime, {
         connected: true, mode: 'local', sourceUrl: '', sourceTab: 'OPERATIONS', zone123Status: null,
-        operations, filters: {}, anonymized: false
+        operations, filters: {}, anonymized: false,
+        sourceFile: file.name, sourceSheet: typeof sheetName === 'string' ? sheetName : '', loadedAt: new Date().toISOString(), sources: null // V29.37 : Table des graphiques
       });
       try { localStorage.removeItem(DATA_SOURCE_STORAGE_KEY); } catch (_) {}
       dataSyncViews();
