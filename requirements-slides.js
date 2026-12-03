@@ -339,20 +339,28 @@
   // Pictogramme seul : pastille ronde claire ; sigle : pastille pleine. Un profil a un contour (pas un aplat) pour le distinguer.
   function badgeChip(x, y, b) {
     const icon = /\p{Extended_Pictographic}|€/u.test(b.id) && [...b.id.replace(/\uFE0F/g, '')].length <= 2;
-    const w = icon ? 26 : 14 + [...b.id].length * 7.4;
+    // V29.44 : largeur d'après les caractères (gras 11,5 px : majuscules et chiffres plus larges) — les pastilles ne débordent plus l'une sur l'autre.
+    const cw = ch => /[A-Z0-9€+&]/.test(ch) ? 8.1 : /[ .,'-]/.test(ch) ? 3.6 : 6.6;
+    const w = icon ? 26 : 16 + [...b.id].reduce((a, ch) => a + cw(ch), 0);
     if (icon) return {w, svg: `<rect x="${x}" y="${y - 2}" width="${w}" height="24" rx="12" fill="#ffffff" stroke="${b.color}" stroke-width="1.6"/>` + text(b.id, x + w / 2, y + 15.5, 14, 'middle', b.color, 800)};
     if (b.kind === 'profile') return {w, svg: `<rect x="${x}" y="${y}" width="${w}" height="20" rx="10" fill="#ffffff" stroke="${b.color}" stroke-width="1.6"/>` + text(b.id, x + w / 2, y + 14.5, 11.5, 'middle', b.color, 800)};
     return {w, svg: box(x, y, w, 20, b.color, 10) + text(b.id, x + w / 2, y + 14.5, 11.5, 'middle', '#ffffff', 800)};
   }
-  function badgeLegend(list, y) {
-    let out = text('Obligatoire pour :', LEFT, y, 13, 'start', '#33524a', 800), x = LEFT + 128, line = 0;
-    for (const b of list) {
-      const label = fit(b.name, 330, 13), w = badgeChip(0, 0, b).w + 8 + label.length * 13 * 0.54 + 22;
-      if (x + w > RIGHT) { if (line === 2) { out += text('…', x, y + line * 18, 13, 'start', '#33524a', 700); break; } line++; x = LEFT + 128; }
-      const chip = badgeChip(x, y + line * 18 - 14.5, b);
-      out += chip.svg + text(label, x + chip.w + 8, y + line * 18, 13, 'start', '#33524a', 600);
-      x += w;
-    }
+  // V29.44 : légende sur une grille (3 colonnes, 14 px, au plus LEGEND_MAX_LINES lignes) dans un encadré sous le tableau ;
+  // le tableau se resserre pour lui laisser la place. Au-delà : « … et n autres ».
+  const LEGEND_COLS = 3, LEGEND_MAX_LINES = 5, LEGEND_LINE = 25;
+  const legendLines = n => Math.min(LEGEND_MAX_LINES, Math.ceil(n / LEGEND_COLS));
+  const legendHeight = n => n ? 34 + legendLines(n) * LEGEND_LINE : 0;
+  function badgeLegend(list, top) {
+    const lines = legendLines(list.length), colW = (CW - 24) / LEGEND_COLS, cap = lines * LEGEND_COLS, over = list.length > cap;
+    let out = box(LEFT, top, CW, legendHeight(list.length) - 6, '#f7faf8', 12, '#d6e3de') + text('OBLIGATOIRE POUR', LEFT + 14, top + 21, 12, 'start', '#33524a', 800, 'letter-spacing="1.2"');
+    list.slice(0, over ? cap - 1 : cap).forEach((b, i) => {
+      const col = Math.floor(i / lines), row = i % lines, x = LEFT + 12 + col * colW, y = top + 46 + row * LEGEND_LINE;
+      const chip = badgeChip(x, y - 15, b);
+      out += chip.svg + text(fit(b.name, colW - chip.w - 22, 14), x + chip.w + 8, y, 14, 'start', '#1f3b33', 600);
+    });
+    if (over) { const i = cap - 1, col = Math.floor(i / lines), row = i % lines;
+      out += text(`… et ${list.length - cap + 1} autres (voir la table des exigences obligatoires)`, LEFT + 12 + col * colW, top + 46 + row * LEGEND_LINE, 13, 'start', '#5f736b', 600); }
     return out;
   }
 
@@ -403,10 +411,18 @@
     const rowH = opts.h || 34, fs = opts.size || 16;
     const share = pct(r.count, denom), barX = x + w * (opts.barStart || 0.56), barW = w * (opts.barWidth || 0.27);
     let out = codeChip(x, y + (rowH - 26) / 2, r.code, r.target), bx = barX - 14;
-    // Au plus 4 pastilles par ligne, puis « +n » (la légende les détaille toutes) : l'intitulé reste lisible.
-    const all = opts.badges || [], shown = all.length > 5 ? all.slice(0, 4) : all;
-    const chips = all.length > shown.length ? [...shown, {id: `+${all.length - shown.length}`, color: '#7a8a83', kind: 'more'}] : shown;
-    for (const b of [...chips].reverse()) { const chip = badgeChip(0, 0, b); bx -= chip.w; out += badgeChip(bx, y + rowH / 2 - 10, b).svg; bx -= 5; }
+    // V29.44 : pastilles dans une zone réservée (largeur fixe, devant la barre) : autant qu'il en tient, puis « +n »
+    // (la légende les détaille toutes) ; elles ne recouvrent jamais l'intitulé ni ne se chevauchent.
+    const all = opts.badges || [];
+    if (all.length) {
+      const zone = opts.badgeZone || 250, zx = barX - 14 - zone, more = n => ({id: `+${n}`, color: '#7a8a83', kind: 'more'});
+      let cx = zx, i = 0; const placed = [];
+      for (; i < all.length; i++) { const w = badgeChip(0, 0, all[i]).w, rest = all.length - i - 1, need = w + (rest ? 5 + badgeChip(0, 0, more(rest)).w : 0);
+        if (cx + need > zx + zone) break; placed.push([cx, all[i]]); cx += w + 5; }
+      if (i < all.length) placed.push([cx, more(all.length - i)]);
+      placed.forEach(([px, b]) => { out += badgeChip(px, y + rowH / 2 - 10, b).svg; });
+      bx = zx;
+    }
     out += text(fit(r.label, bx - x - 86, fs), x + 76, y + rowH / 2 + fs * 0.36, fs, 'start', '#0b2328', 600);
     out += box(barX, y + rowH / 2 - 7, barW, 14, '#e4ede9', 7);
     out += box(barX, y + rowH / 2 - 7, barW * (maxShare ? share / maxShare : 0), 14, targetOf(r.target).color, 7);
@@ -477,21 +493,24 @@
     return out;
   }
   function topSvg(m, c) {
-    const n = Math.min(Number(m.topN) || 10, 15, c.ranked.length), rowH = Math.min(64, Math.floor(660 / Math.max(n, 1)));
+    const n = Math.min(Number(m.topN) || 10, 15, c.ranked.length);
+    const ob0 = obligationBadges(c), rows0 = c.ranked.slice(0, n), used0 = new Set(ob0 ? rows0.flatMap(r => ob0.of(r)) : []);
+    const legH = ob0 ? (used0.size ? legendHeight(used0.size) : 30) : 0, legTop = 868 - legH;
+    const rowH = Math.min(64, Math.floor(((ob0 ? legTop - 8 : 824) - 164) / Math.max(n, 1)));
     let out = text('#', LEFT + 14, 148, 13, 'middle', '#5f7b6f', 800) + text('EXIGENCE', LEFT + 112, 148, 13, 'start', '#5f7b6f', 800, 'letter-spacing="1.5"');
     out += text('PART DES DOSSIERS', LEFT + 40 + (CW - 40) * 0.56, 148, 13, 'start', '#5f7b6f', 800, 'letter-spacing="1.5"');
     out += text('DOSSIERS', RIGHT - 8, 148, 13, 'end', '#5f7b6f', 800, 'letter-spacing="1.5"');
-    const maxShare = pct(c.ranked[0]?.count || 0, c.dossiers), ob = obligationBadges(c), rows = c.ranked.slice(0, n);
+    const maxShare = pct(c.ranked[0]?.count || 0, c.dossiers), ob = ob0, rows = rows0;
     const rowBadges = rows.map(r => ob ? ob.of(r) : []), used = new Set(rowBadges.flat());
     if (ob) numberBadges(ob.badges.filter(b => used.has(b)));
     rows.forEach((r, i) => {
       const y = 164 + i * rowH, badges = rowBadges[i];
       if (i % 2 === 0) out += box(LEFT, y, CW, rowH - 4, '#f4f8f6', 10);
       out += text(String(i + 1), LEFT + 14, y + rowH / 2 + 4, 17, 'middle', '#06402B', 900);
-      out += reqRow(LEFT + 36, y, CW - 40, r, c.dossiers, maxShare, {h: rowH - 4, size: rowH > 44 ? 18 : 16, badges});
+      out += reqRow(LEFT + 36, y, CW - 40, r, c.dossiers, maxShare, {h: rowH - 4, size: rowH > 44 ? 18 : rowH > 34 ? 16 : 14, badges, badgeZone: 270});
     });
     // V29.10 : avec la table des exigences obligatoires, la légende des pastilles remplace celle des cibles.
-    if (ob) return out + (used.size ? badgeLegend(ob.badges.filter(b => used.has(b)), 828) : text('Aucune de ces exigences n’est obligatoire pour les mentions ou profils du périmètre.', LEFT, 852, 13, 'start', '#5f736b', 500));
+    if (ob) return out + (used.size ? badgeLegend(ob.badges.filter(b => used.has(b)), legTop) : text('Aucune de ces exigences n’est obligatoire pour les mentions ou profils du périmètre.', LEFT, 852, 13, 'start', '#5f736b', 500));
     return out + targetLegend(852);
   }
   function targetsSvg(m, c) {
