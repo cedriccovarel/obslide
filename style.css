@@ -2260,3 +2260,14 @@ body.presentation-mode .tab-dup{display:none!important}
 .tab .tab-lock{font-size:11px;opacity:.65;margin-left:4px}
 .panel-lookup{width:min(640px,94vw)}.panel-lookup .pl-form{display:flex;gap:8px;margin:8px 0 12px}.panel-lookup input{flex:1;font:600 18px Menlo,Consolas,monospace;letter-spacing:.08em;padding:8px 10px;text-transform:uppercase}
 .panel-lookup .pl-out{max-height:60vh;overflow:auto}.panel-lookup .pl-card{border:1px solid #d5e3dc;border-radius:10px;padding:8px 12px;margin-bottom:10px}.panel-lookup h4{margin:2px 0 6px;color:#06402B}.panel-lookup ul{margin:4px 0;padding-left:18px}
+
+/* V29.42 : filtres Observatoire et bandeau de périmètre repliable */
+.slide-filter-obsrow{flex-basis:100%;display:flex;align-items:center;gap:10px;margin-top:6px;padding-top:6px;border-top:1px dashed #cfe0d7}
+.slide-filter-obsrow>b{font-size:11px;letter-spacing:.04em;color:#123b30;white-space:nowrap}
+details.slide-scope-strip>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+details.slide-scope-strip>summary::-webkit-details-marker{display:none}
+details.slide-scope-strip>summary .scope-more{margin-left:auto;font-style:normal;color:#22825a;font-weight:600;text-decoration:underline}
+details.slide-scope-strip>summary .scope-more::after{content:'détails'}details.slide-scope-strip[open]>summary .scope-more::after{content:'réduire'}
+details.slide-scope-strip[open]>summary{margin-bottom:4px}
+.slide-filter-bar:has(.slide-filter-obsrow){flex-wrap:wrap}
+.slide-filter-obsrow .slide-filter-chips{flex-wrap:wrap;overflow:visible;row-gap:6px}.slide-filter-obsrow .slide-filter-item{flex:0 1 auto;min-width:0}.slide-filter-obsrow .slide-filter-chip{max-width:210px}

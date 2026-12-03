@@ -2653,8 +2653,35 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     {key:'referentials', label:'Référentiel'},
     {key:'mentions', label:'Mentions'},
     {key:'moas', label:'Maître d’ouvrage'},
-    {key:'statuses', label:'Évaluation : Statut'}
+    {key:'statuses', label:'Évaluation : Statut'},
+    // V29.42 : filtres de l'Observatoire, valeurs calculées PAR l'Observatoire (transmises avec les données, V6.74) :
+    // mêmes choix et même règle que ses filtres globaux → même panel qu'à l'écran de l'Observatoire.
+    {key:'oYear', label:'Année certification', obs:'year'},
+    {key:'oCreated', label:'Année de création', obs:'createdYear'},
+    {key:'oRef', label:'Référentiel', obs:'referential'},
+    {key:'oProg', label:'Type de programme', obs:'programType'},
+    {key:'oGroup', label:'Groupe MOA', obs:'moaGroup'},
+    {key:'oStatus', label:'Avancement', obs:'status'},
+    {key:'oMoa', label:'Maître d’ouvrage', obs:'moa'},
+    {key:'oRegion', label:'Région', obs:'region'},
+    {key:'oDept', label:'Département', obs:'department'},
+    {key:'oProfile', label:'Profil', obs:'profile'},
+    {key:'oZone', label:'Zonage', obs:'socialZone'}
   ];
+  const OBS_DEFS = () => DATA_SLIDE_FILTER_DEFS.filter(d => d.obs);
+  // Table transmise par l'Observatoire : une ligne par opération de sa base (code, n° de contrat, nom, dans la base de
+  // l'Observatoire 1/0, puis une valeur par filtre). Recherche par code, sinon n° de contrat, sinon nom.
+  function dataReadObsFields(t){
+    if(!t||!Array.isArray(t.cols)||!Array.isArray(t.rows))return null;
+    const idx={code:new Map(),contract:new Map(),name:new Map()},low=v=>String(v??'').trim().toLowerCase();
+    for(const r of t.rows){if(!Array.isArray(r))continue;const rec={base:r[3]!==0,v:Object.fromEntries(t.cols.map((c,i)=>[c,String(r[4+i]??'')]))};
+      if(low(r[0]))idx.code.set(low(r[0]),rec);if(low(r[1])&&!idx.contract.has(low(r[1])))idx.contract.set(low(r[1]),rec);if(low(r[2])&&!idx.name.has(low(r[2])))idx.name.set(low(r[2]),rec);}
+    return {idx,cols:t.cols,size:t.rows.length,cache:new WeakMap()};
+  }
+  function obsRecord(o){const F=dataRuntime.obsFields;if(!F||!o)return null;let r=F.cache.get(o);if(r!==undefined)return r;
+    const low=v=>String(v??'').trim().toLowerCase(),c=low(o.code),no=low((o.rawRows?.[0]||o.raw||{})[dataContractCols?.number]);
+    r=(c&&F.idx.code.get(c))||(no&&F.idx.contract.get(no))||F.idx.name.get(low(o.name))||null;F.cache.set(o,r);return r;}
+  const obsActive = f => OBS_DEFS().some(d => Array.isArray(f?.[d.key]));
   const dataFilterUiState={openKey:null,search:''};
   function dataNaturalSort(a,b){return String(a).localeCompare(String(b),'fr',{numeric:true,sensitivity:'base'});}
   function dataSlideFilter(model){
@@ -2676,6 +2703,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if(key==='moas')return [...new Set(ops.map(o=>String(o.moa||'').trim()).filter(Boolean))].sort(dataNaturalSort);
     if(key==='statuses')return [...new Set(ops.map(o=>String(o.rawStatus||'').trim()).filter(Boolean))].sort(dataNaturalSort);
     if(key==='mentions')return dataAggregateTags(ops,'mention').map(x=>x.name).sort(dataNaturalSort);
+    const od=DATA_SLIDE_FILTER_DEFS.find(d=>d.key===key&&d.obs);
+    if(od)return [...new Set(ops.map(o=>obsRecord(o)?.v[od.obs]).filter(v=>v!=null&&v!==''))].sort(dataNaturalSort);
     return [];
   }
   function dataSelectionIncludes(selection,value){return selection===null||selection===undefined||selection.some(v=>dataNorm(v)===dataNorm(value));}
@@ -2687,6 +2716,9 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       if(Array.isArray(ff.moas) && !ff.moas.some(v=>dataNorm(v)===dataNorm(o.moa)))return false;
       if(Array.isArray(ff.statuses) && !ff.statuses.some(v=>dataNorm(v)===dataNorm(o.rawStatus)))return false;
       if(Array.isArray(ff.mentions) && !ff.mentions.some(v=>dataOperationHasTag(o,'mention',v)))return false;
+      // V29.42 : filtres de l'Observatoire (même règle que l'Observatoire : opérations hors de sa base exclues, valeur dans la liste)
+      if(obsActive(ff)||ff.obsBase===true){const rec=obsRecord(o);if(!rec||!rec.base)return false;
+        for(const d of OBS_DEFS()){const sel=ff[d.key];if(Array.isArray(sel)&&!sel.some(v=>dataNorm(v)===dataNorm(rec.v[d.obs])))return false;}}
       // Compatibilité avec les filtres globaux / anciens objets simples.
       if(ff.yearMin&&Number(o.year)<Number(ff.yearMin))return false;
       if(ff.yearMax&&Number(o.year)>Number(ff.yearMax))return false;
@@ -2758,7 +2790,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     }
     const isFocused = focused.supported(tabType(activeTab));
     const f=dataSlideFilter(model),per=dataPerimeter(model),count=per.n,cov=dataCoverage(tabType(activeTab),model,per);
-    const chips=DATA_SLIDE_FILTER_DEFS.map(filter=>{
+    const chipOf=(filter)=>{
       const def = filter;
       const options=dataSlideFilterValues(def.key),selection=f[def.key];
       const active=Array.isArray(selection);
@@ -2767,13 +2799,16 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
         <button type="button" class="slide-filter-chip" data-slide-filter-toggle="${esc(def.key)}" title="${esc(def.label)}"><span>${esc(dataSlideFilterLabel(def,selection,options.length))}</span><i>⌄</i></button>
         ${open?dataRenderFilterPopup(def,selection,options):''}
       </div>`;
-    }).join('');
+    };
+    const chips=DATA_SLIDE_FILTER_DEFS.filter(d=>!d.obs).map(chipOf).join('');
+    const obsRow=dataRuntime.obsFields?`<div class="slide-filter-obsrow"><b title="Valeurs calculées par l’Observatoire : avec la case « Limiter au périmètre » décochée, ces filtres redonnent exactement le panel affiché dans l’Observatoire.">Filtres Observatoire</b><div class="slide-filter-chips">${OBS_DEFS().map(chipOf).join('')}</div></div>`:'';
     return `<div class="slide-filter-bar" data-slide-filter-bar="1">
       ${launchScopeHtml}
       <div class="slide-filter-count" title="Périmètre de la slide : opérations retenues par ses filtres. Empreinte ${per.fp} : identique sur toutes les slides qui ont les mêmes filtres.${isFocused?` Cette slide lit les ${frSmart(per.contracts)} contrats de ces opérations.`:''}"><strong>${frSmart(count)}</strong><span>opération${count>1?'s':''}</span><em class="perim-fp">#${per.fp}</em></div>
       <button type="button" class="slide-perim-check is-${cov.level}" data-perimeter-open="1" title="${esc(cov.detail)}">${cov.level==='ok'?'✓':'⚠'} ${esc(cov.short)}</button>
       <div class="slide-filter-chips">${chips}</div>
       <button type="button" class="slide-filter-reset" data-slide-filter-reset-bar="1" title="Réinitialiser tous les filtres de cette slide">↺ Réinitialiser</button>
+      ${obsRow}
     </div>`;
   }
 
@@ -2793,6 +2828,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   function dataInitSlideFilterToolbar(){
     if(!slideFilterToolbar||slideFilterToolbar.dataset.bound==='1')return;
     slideFilterToolbar.dataset.bound='1';
+    slideFilterToolbar.addEventListener('toggle',e=>{if(e.target?.matches?.('details[data-slide-scope]'))try{localStorage.setItem('obslide.perimetre.deplie.v1',e.target.open?'1':'0');}catch{}},true);
 
     slideFilterToolbar.addEventListener('change',e=>{
       const t=e.target; if(!t?.matches?.('[data-scope-limit]')) return;
@@ -3454,8 +3490,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       const f = dataSlideFilter(model), per = dataPerimeter(model);
       e.sources.push(fromBilan ? 'Données de la source (voir en-tête), recalculées par Obslide comme le classeur bilan' : 'Données de la source (voir en-tête)');
       // Filtres de la slide : seuls ceux qui restreignent sont écrits (sinon « aucun »), sur une ligne.
-      const FL = { years: ['Année (création)', 'aucune'], referentials: ['Référentiel', 'aucun'], mentions: ['Mentions', 'aucune'], moas: ['Maître d’ouvrage', 'aucun'], statuses: ['Évaluation, statut', 'aucun'] };
-      const active = Object.entries(FL).filter(([k]) => Array.isArray(f[k])).map(([k, [l, none]]) => `${l} : ${ctList(f[k], '', none)}`);
+      const active = DATA_SLIDE_FILTER_DEFS.filter(d => Array.isArray(f[d.key])).map(d => `${d.obs ? 'Observatoire › ' : ''}${d.key === 'years' ? 'Année (création)' : d.label} : ${ctList(f[d.key], '', 'aucun')}`);
+      if (f.obsBase === true || obsActive(f)) active.push('opérations hors de la base de l’Observatoire exclues (comme l’Observatoire)');
       e.filters.push(active.length ? `Filtres de la slide : ${active.join(' · ')}` : 'Filtres de la slide : aucun (toutes les opérations de la source)');
       if (dataRuntime.mode === 'observatoire' && dataLaunchScope) e.filters.unshift(scopeAllOf(f) ? 'Périmètre : tous les contrats (case « Limiter au périmètre Observatoire » décochée)' : 'Périmètre : filtres de l’Observatoire (voir en-tête)');
       e.filters.push(`${frSmart(per.n)} opération${per.n > 1 ? 's' : ''} · ${frSmart(per.contracts)} contrat${per.contracts > 1 ? 's' : ''}`);
@@ -8074,9 +8110,9 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
         dataLaunchScope._codeSet=new Set(dataLaunchScope.operationCodes.map(v=>dataNorm(v)));
         // Les filtres propres aux slides (gardés d'une session précédente, avec une autre source) masqueraient
         // une partie des opérations reçues : ce sont les filtres de l'Observatoire qui font foi.
-        const resetFilters=m=>{if(m&&typeof m==='object')m.dataFilter={};};
-        DATA_CONNECTED_TYPES.forEach(type=>resetFilters(state[type]));
-        Object.entries(state.presentation?.instanceData||{}).forEach(([,m])=>resetFilters(m));
+        // V29.42 : les filtres de chaque slide sont CONSERVÉS d'une ouverture à l'autre (navigateur et sauvegarde .json) —
+        // avant, ils étaient remis à zéro à chaque transfert depuis l'Observatoire (il fallait refiltrer chaque slide).
+        dataRuntime.obsFields=dataReadObsFields(d.obsFields);
         dataPopulateFilters();dataSyncViews();
       }catch(err){console.error('Obslide : application des opérations de l’Observatoire',err);problems.push(`slides non mises à jour (${err.message||err})`);}
     }else if(Number(d.operationCount)>0)problems.push('aucune opération reçue');
@@ -8448,11 +8484,13 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const gap=dataSourceGap();if(gap?.missing)excl.unshift(`${frSmart(gap.missing)} opération${gap.missing>1?'s':''} de l’Observatoire non reçue${gap.missing>1?'s':''} (${frSmart(gap.received)} reçues sur ${frSmart(gap.expected)}${gap.all?' dans toute sa base':' dans son périmètre'})`);
     const fOut=dataApplyLaunchScope(dataRuntime.operations).length-per.n;if(fOut>0)excl.push(`${frSmart(fOut)} écartée${fOut>1?'s':''} par les filtres de la slide`);
     if(cov.missing>0)excl.push(cov.detail.replace(/ \d[\d\s\u202f]* sur [\d\s\u202f]+ représentées\.$/,''));
-    return `<div class="slide-scope-strip" data-slide-scope="1">
+    // V29.42 : bandeau repliable (réduit par défaut ; choix gardé sur ce poste) pour mieux voir la slide.
+    let openStrip=false;try{openStrip=localStorage.getItem('obslide.perimetre.deplie.v1')==='1';}catch{}
+    return `<details class="slide-scope-strip" data-slide-scope="1"${openStrip?' open':''}><summary><span class="k">Périmètre</span><b>${frSmart(per.n)}</b> opération${per.n>1?'s':''} · <b>${frSmart(per.contracts)}</b> contrats <em class="perim-fp">#${per.fp}</em> · <span class="${excl.length?'is-warn':'is-ok'}">${excl.length?'⚠ '+frSmart(excl.length)+' point'+(excl.length>1?'s':'')+' à vérifier':'✓ tout est pris en compte'}</span><i class="scope-more"></i></summary>
       <div><span class="k">Périmètre</span><b>${frSmart(per.n)}</b> opération${per.n>1?'s':''} · <b>${frSmart(per.contracts)}</b> contrats${per.rows>per.contracts?` · ${frSmart(per.rows)} lignes (dont ${frSmart(per.rows-per.contracts)} lignes bâtiment)`:''} <em class="perim-fp">#${per.fp}</em></div>
       <div><span class="k">Contrats par statut</span>${esc(dataStatusText(per.byStatus))||'—'}${noNum?` <strong class="warn">⚠ ${frSmart(noNum)} ligne${noNum>1?'s':''} sans numéro de contrat</strong>`:''}${noCode?` <strong class="warn">⚠ ${frSmart(noCode)} ligne${noCode>1?'s':''} sans code d’opération (regroupées par numéro de contrat, comme dans l’Observatoire)</strong>`:''}</div>
       <div><span class="k">Pris en compte</span><span class="is-ok">✓ ${frSmart(cov.used)} opération${cov.used>1?'s':''}</span> · ${unit}${manual?` · <span class="is-manual">✎ ${frSmart(manual)} complétée${manual>1?'s':''} à la main</span>`:''}</div>
-      <div><span class="k">Non pris en compte</span>${excl.length?`<span class="is-warn">⚠ ${excl.map(esc).join(' ; ')}</span>`:'<span class="is-ok">aucune opération du périmètre n’est laissée de côté</span>'}${fill&&fill.missing(per.ops).length?` <button type="button" class="btn btn-small btn-primary fill-open" data-fill-open="1">Compléter ${frSmart(fill.missing(per.ops).length)} opération${fill.missing(per.ops).length>1?'s':''}</button>`:''} <button type="button" class="link" data-perimeter-open="1">Contrôle de toutes les slides</button></div></div>`;}
+      <div><span class="k">Non pris en compte</span>${excl.length?`<span class="is-warn">⚠ ${excl.map(esc).join(' ; ')}</span>`:'<span class="is-ok">aucune opération du périmètre n’est laissée de côté</span>'}${fill&&fill.missing(per.ops).length?` <button type="button" class="btn btn-small btn-primary fill-open" data-fill-open="1">Compléter ${frSmart(fill.missing(per.ops).length)} opération${fill.missing(per.ops).length>1?'s':''}</button>`:''} <button type="button" class="link" data-perimeter-open="1">Contrôle de toutes les slides</button></div></details>`;}
   // contrôle de toutes les slides connectées : mêmes filtres ⇒ même empreinte ; écarts et pertes signalés
   function dataPerimeterAudit(){const tabs=(state.presentation.order||[]).filter(t=>!isBlankTab(t)&&DATA_CONNECTED_TYPES.includes(tabType(t)));
     const rows=tabs.map(t=>{const type=tabType(t),model=t===activeTab?state[type]:(state.presentation.instanceData?.[t]||state[type]);if(!model)return null;const per=dataPerimeter(model),cov=dataCoverage(type,model,per);return {tab:t,label:tabLabel(t),type,filters:dataFilterSummary(dataSlideFilter(model)),filterKey:per.filterKey,n:per.n,fp:per.fp,contracts:per.contracts,cov};}).filter(Boolean);
