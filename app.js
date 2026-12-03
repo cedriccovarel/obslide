@@ -1009,6 +1009,7 @@ const MAP_GEOJSON_URLS = [
     if (state.presentation.instanceData?.[tabId]) delete state.presentation.instanceData[tabId];
     if (state.presentation.tabNames?.[tabId]) delete state.presentation.tabNames[tabId];
     if (state.presentation.textScaleByTab?.[tabId]) delete state.presentation.textScaleByTab[tabId];
+    if (state.presentation.hiddenInsets?.[tabId]) delete state.presentation.hiddenInsets[tabId];
     if (wasActive) activeTab = order[Math.min(idx, order.length - 1)];
     loadTabData(activeTab);
     saveState();
@@ -1039,6 +1040,7 @@ const MAP_GEOJSON_URLS = [
     if (isBlankTab(newId)) state.presentation.blanks[newId].name = `${tabLabel(tabId)} (copie)`;
     else { state.presentation.tabNames ||= {}; state.presentation.tabNames[newId] = `${tabLabel(tabId)} (copie)`; }
     if (state.presentation.textScaleByTab?.[tabId] != null) state.presentation.textScaleByTab[newId] = clone(state.presentation.textScaleByTab[tabId]);
+    if (state.presentation.hiddenInsets?.[tabId]) state.presentation.hiddenInsets[newId] = [...state.presentation.hiddenInsets[tabId]];
     order.splice(idx + 1, 0, newId);
     saveState();
     renderTabsNav();
@@ -2488,7 +2490,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const {values,unmatched}=communeMatch(inDep, features);
     // Projets d'autres départements sans code département : rattachés s'ils ont un code INSEE ou un code postal du département.
     other.filter(x=>!x.department).forEach(x=>{ const r=communeMatch([x],features); if(x.insee||x.postalCode) r.values.forEach((g,k)=>{ const t=values.get(k)||{...g,value:0}; t.value+=g.value; values.set(k,t); }); });
-    const box={x:12,y:12,width:1000,height:724}, project=createMapProjector(features, box);
+    const box=insetOff('panel')?{x:12,y:12,width:1520,height:724}:{x:12,y:12,width:1000,height:724}, project=createMapProjector(features, box);
     svg.appendChild(mapSvgEl('rect',{x:0,y:0,width:1544,height:748,fill:'#ffffff'}));
     const gBase=mapSvgEl('g',{}); svg.appendChild(gBase);
     features.forEach(f=>{ const v=values.get(String(f.properties?.code))?.value||0; const path=mapSvgEl('path',{d:communePath(f.geometry,project),fill:v?communeBin(v).fill:'#f2f6f3',stroke:v?'#ffffff':'#c8d6ce','stroke-width':v?0.8:0.5,'stroke-linejoin':'round'});
@@ -2501,19 +2503,20 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       if(placed.some(q=>r.x<q.x+q.w&&r.x+r.w>q.x&&r.y<q.y+q.h&&r.y+r.h>q.y)) return; placed.push(r);
       svg.appendChild(mapSvgEl('circle',{cx:pt[0],cy:pt[1],r:2.6,fill:'#173b2e'}));
       const t=mapAddText(svg,label,r.x+w/2,pt[1]-6,{size:13,weight:800,anchor:'middle',fill:'#102f24'}); t.setAttribute('stroke','#ffffff'); t.setAttribute('stroke-width','3.4'); t.setAttribute('paint-order','stroke'); t.setAttribute('stroke-linejoin','round'); });
-    // Panneau de droite : chiffres, classement, légende, notes.
+    // Panneau de droite : chiffres, classement, légende, notes (masquable, V29.43).
     const X=1050, total=ranked.reduce((a,g)=>a+g.value,0);
+    if(insetOff('panel')){ communeMapDrawn={dep,communes:ranked.length,total,unmatched:unmatched.length}; return; }
     svg.appendChild(mapSvgEl('rect',{x:X-14,y:12,width:1544-X+2,height:724,rx:14,fill:'#f6faf7',stroke:'#d7e5dc'}));
     mapAddText(svg,`${frSmart(ranked.length)} commune${ranked.length>1?'s':''}`,X+8,56,{size:30,weight:900,fill:'#06402B'});
     mapAddText(svg,`${frSmart(total)} projet${total>1?'s':''} localisé${total>1?'s':''} dans le département`,X+8,82,{size:14,weight:600,fill:'#46685a'});
-    mapAddText(svg,'COMMUNES LES PLUS REPRÉSENTÉES',X+8,122,{size:12,weight:900,fill:'#0b5d43'});
+    mapAddText(svg,'COMMUNES LES PLUS REPRÉSENTÉES',X+8,122,{size:16,weight:900,fill:'#0b5d43'});
     const rows=ranked.slice(0,14), maxV=Math.max(1,...rows.map(g=>g.value));
     rows.forEach((g,i)=>{ const y=146+i*29; mapAddText(svg,String(i+1),X+8,y+5,{size:12,weight:800,fill:'#7a978a'});
       const nm=g.name.length>24?g.name.slice(0,23)+'…':g.name; mapAddText(svg,nm,X+32,y+5,{size:14,weight:700,fill:'#173b2e'});
       svg.appendChild(mapSvgEl('rect',{x:X+232,y:y-6,width:Math.max(3,170*g.value/maxV),height:12,rx:6,fill:communeBin(g.value).fill}));
       mapAddText(svg,frSmart(g.value),X+470,y+5,{size:14,weight:900,anchor:'end',fill:'#06402B'}); });
     if(!rows.length) mapAddText(svg,'Aucune commune de ce département n’a été reconnue.',X+8,150,{size:14,weight:600,fill:'#7a5a1c'});
-    const ly=572; mapAddText(svg,'PROJETS PAR COMMUNE',X+8,ly,{size:12,weight:900,fill:'#0b5d43'});
+    const ly=572; mapAddText(svg,'PROJETS PAR COMMUNE',X+8,ly,{size:16,weight:900,fill:'#0b5d43'});
     COMMUNE_BINS.forEach((b,i)=>{ const x=X+8+i*92; svg.appendChild(mapSvgEl('rect',{x,y:ly+12,width:84,height:14,rx:3,fill:b.fill})); mapAddText(svg,b.label,x,ly+44,{size:12,weight:700,fill:'#2c4d40'}); });
     const notes=[unmatched.length?`${frSmart(unmatched.reduce((a,x)=>a+x.value,0))} projet(s) dont la commune n’est pas reconnue dans le département : ${unmatched.slice(0,3).map(x=>x.name||x.insee).join(', ')}${unmatched.length>3?'…':''}`:'',
       other.filter(x=>x.department).length?`${frSmart(other.filter(x=>x.department).reduce((a,x)=>a+x.value,0))} projet(s) dans d’autres départements (choisir le département à droite)`:'',
@@ -2717,7 +2720,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       if(Array.isArray(ff.statuses) && !ff.statuses.some(v=>dataNorm(v)===dataNorm(o.rawStatus)))return false;
       if(Array.isArray(ff.mentions) && !ff.mentions.some(v=>dataOperationHasTag(o,'mention',v)))return false;
       // V29.42 : filtres de l'Observatoire (même règle que l'Observatoire : opérations hors de sa base exclues, valeur dans la liste)
-      if(obsActive(ff)||ff.obsBase===true){const rec=obsRecord(o);if(!rec||!rec.base)return false;
+      if(dataRuntime.obsFields&&(obsActive(ff)||ff.obsBase===true)){const rec=obsRecord(o);if(!rec||!rec.base)return false;
         for(const d of OBS_DEFS()){const sel=ff[d.key];if(Array.isArray(sel)&&!sel.some(v=>dataNorm(v)===dataNorm(rec.v[d.obs])))return false;}}
       // Compatibilité avec les filtres globaux / anciens objets simples.
       if(ff.yearMin&&Number(o.year)<Number(ff.yearMin))return false;
@@ -2733,7 +2736,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   function dataFilterKey(f){const o={};DATA_SLIDE_FILTER_DEFS.forEach(d=>{const v=f?.[d.key];o[d.key]=Array.isArray(v)?[...v].map(x=>dataNorm(x)).sort():null;});return JSON.stringify(o);}
   function dataFingerprint(codes){let h=0x811c9dc5;for(const c of codes){for(let i=0;i<c.length;i++){h^=c.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}h^=0x7c;h=Math.imul(h,0x01000193)>>>0;}return (h>>>0).toString(36).toUpperCase().padStart(6,'0').slice(-6);}
   const dataPerimeterCache=new Map();
-  function dataPerimeter(model){const f=dataSlideFilter(model),key=dataFilterKey(f)+'|'+(scopeAllOf(f)?'tous':'obs')+'|'+(dataLaunchScope?._codeSet?.size||0);
+  function dataPerimeter(model){const f=dataSlideFilter(model),key=dataFilterKey(f)+'|'+(scopeAllOf(f)?'tous':'obs')+'|'+(dataRuntime.obsFields?'of'+dataRuntime.obsFields.size:'')+'|'+(dataLaunchScope?._codeSet?.size||0);
     const hit=dataPerimeterCache.get(key);if(hit&&hit.base===dataRuntime.operations)return hit;
     const ops=dataFilterOps(dataRuntime.operations,f),list=ops.map(dataOpKey).sort();
     const per={key,filterKey:dataFilterKey(f),base:dataRuntime.operations,ops,n:ops.length,codes:new Set(list),fp:dataFingerprint(list),contracts:ops.reduce((s,o)=>s+dataContractRows(o).length,0),rows:ops.reduce((s,o)=>s+Math.max(1,o.rawRows?.length||0),0)};per.byStatus=dataContractStatus(ops);
@@ -2801,7 +2804,9 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       </div>`;
     };
     const chips=DATA_SLIDE_FILTER_DEFS.filter(d=>!d.obs).map(chipOf).join('');
-    const obsRow=dataRuntime.obsFields?`<div class="slide-filter-obsrow"><b title="Valeurs calculées par l’Observatoire : avec la case « Limiter au périmètre » décochée, ces filtres redonnent exactement le panel affiché dans l’Observatoire.">Filtres Observatoire</b><div class="slide-filter-chips">${OBS_DEFS().map(chipOf).join('')}</div></div>`:'';
+    // Filtres Observatoire gardés avec la slide mais sans valeurs de l'Observatoire (autre source) : signalés, non appliqués.
+    const obsKept=!dataRuntime.obsFields&&obsActive(f)?`<div class="slide-filter-obsrow is-off"><b>Filtres Observatoire</b><span>${esc(OBS_DEFS().filter(d=>Array.isArray(f[d.key])).map(d=>`${d.label} : ${f[d.key].join(', ')||'aucun'}`).join(' · '))} — <em>non appliqués : ouvrir Obslide depuis l’Observatoire pour les utiliser</em></span></div>`:'';
+    const obsRow=!dataRuntime.obsFields?obsKept:`<div class="slide-filter-obsrow"><b title="Valeurs calculées par l’Observatoire : avec la case « Limiter au périmètre » décochée, ces filtres redonnent exactement le panel affiché dans l’Observatoire.">Filtres Observatoire</b><div class="slide-filter-chips">${OBS_DEFS().map(chipOf).join('')}</div></div>`;
     return `<div class="slide-filter-bar" data-slide-filter-bar="1">
       ${launchScopeHtml}
       <div class="slide-filter-count" title="Périmètre de la slide : opérations retenues par ses filtres. Empreinte ${per.fp} : identique sur toutes les slides qui ont les mêmes filtres.${isFocused?` Cette slide lit les ${frSmart(per.contracts)} contrats de ces opérations.`:''}"><strong>${frSmart(count)}</strong><span>opération${count>1?'s':''}</span><em class="perim-fp">#${per.fp}</em></div>
@@ -2914,6 +2919,33 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   }
 
 
+  /* V29.43 : encarts à droite ou au-dessus du graphique principal, affichables / masquables slide par slide
+     (state.presentation.hiddenInsets[tabId] = clés masquées). Encart masqué → le graphique prend la place libérée. */
+  const INSET_TIP = ['abandonRate','moaVolume','certEvolution','map','socialZoning','cityList','communeMap','stakeholderSplit','moaList','performanceList','mentionList','carbon'];
+  const INSETS = {
+    abandonRate: [['kpis', 'Chiffres clés (au-dessus)']],
+    cityList: [['kpis', 'Chiffres clés (au-dessus)']],
+    stakeholderSplit: [['kpis', 'Chiffres clés (à droite)']],
+    moaList: [['kpis', 'Chiffres clés (à droite)']],
+    performanceList: [['kpis', 'Chiffres clés (à droite)']],
+    mentionList: [['kpis', 'Chiffres clés (au-dessus)']],
+    socialZoning: [['side', 'Panneau de droite (zones, totaux)']],
+    map: [['total', 'Encart « Total » (à droite)'], ['idf', 'Zoom Île-de-France / régions les plus représentées (à droite)'], ['zoomPanel', 'Panneau du zoom régional (à droite)']],
+    communeMap: [['panel', 'Panneau de droite (classement, légende, notes)']]
+  };
+  function insetsOf(type) { return [...(INSETS[type] || []), ...(INSET_TIP.includes(type) ? [['tip', 'Encadré d’aide (en haut à droite)']] : [])]; }
+  function insetOff(key, tabId = activeTab) { return (state.presentation.hiddenInsets?.[tabId] || []).includes(key); }
+  function renderInsetControls() {
+    if (isBlankTab(activeTab)) return '';
+    const list = insetsOf(tabType(activeTab)); if (!list.length) return '';
+    return `<div class="control-section"><h3>Encarts</h3><p class="help">Décocher un encart le retire de la slide ; le graphique prend la place libérée.</p><div class="toggle-grid">${list.map(([k, l]) => `<label class="topic-toggle"><input type="checkbox" data-inset-toggle="${esc(k)}"${insetOff(k) ? '' : ' checked'}><span>${esc(l)}</span></label>`).join('')}</div></div>`;
+  }
+  document.addEventListener('change', e => { const t = e.target; if (!t?.matches?.('[data-inset-toggle]')) return;
+    const h = (state.presentation.hiddenInsets ||= {}), cur = new Set(h[activeTab] || []);
+    if (t.checked) cur.delete(t.dataset.insetToggle); else cur.add(t.dataset.insetToggle);
+    if (cur.size) h[activeTab] = [...cur]; else delete h[activeTab];
+    saveState(); renderSlide(); });
+
   function renderCommonTabControls() {
     if (isBlankTab(activeTab)) return '';
     const type = tabType(activeTab);
@@ -2958,6 +2990,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
         </div>`).join('')}`;
       return;
     }
+    controls.innerHTML = ''; // V29.43 : slides sans réglages propres (ex. zonage social) — ne plus garder ceux de la slide précédente
     if (tabType(activeTab) === 'cover') {
       controls.innerHTML = `
         <div class="control-section">
@@ -3199,6 +3232,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       else controls.insertAdjacentHTML('afterbegin', bilanControls);
     }
     if (focused.supported(type)) controls.innerHTML = focused.controls(type, state[type], { field, selectField, toggleField }, focusedDataRows());
+    const insetControls = renderInsetControls();
+    if (insetControls) controls.insertAdjacentHTML('afterbegin', insetControls);
     const commonControls = renderCommonTabControls();
     if (commonControls) controls.insertAdjacentHTML('afterbegin', commonControls);
   }
@@ -3273,7 +3308,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       ecsMatrix: 'transition-matrix-slide'
     };
     const currentType = tabType(activeTab);
-    slide.className = `slide ${fromBilan ? 'bilan-slide' : isBlankTab(activeTab) ? 'blank-slide' : (slideClasses[currentType] || '')}`;
+    slide.className = `slide ${fromBilan ? 'bilan-slide' : isBlankTab(activeTab) ? 'blank-slide' : (slideClasses[currentType] || '')}${(state.presentation.hiddenInsets?.[activeTab] || []).map(k => ' ins-off-' + k).join('')}`;
     bilanEditor.prepare(activeTab, fromBilan ? state[currentType].bilan : null);
     updateTextScaleToolbar();
     if (!isFocused && !['map','socialZoning','nexityMap','nexityPodium','communeMap'].includes(currentType)) applyTextScaleToSlide();
@@ -4657,8 +4692,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
 
     const x = 1160, y = 375, width = 400, height = 505;
     svg.appendChild(mapSvgEl('rect', { x, y, width, height, rx: 18, fill: '#ffffff', stroke: forest, 'stroke-width': 1.5 }));
-    mapAddText(svg, 'ZOOM ÎLE-DE-FRANCE', x + 20, y + 34, { fill: forest, size: 17, weight: 900 });
-    mapAddText(svg, `${frSmart(getIdfMapTotal())} ${mapU(2)}`, x + width - 20, y + 34, { fill: forest, size: 13, weight: 900, anchor: 'end' });
+    mapAddText(svg, 'ZOOM ÎLE-DE-FRANCE', x + 20, y + 34, { fill: forest, size: 19, weight: 900 });
+    mapAddText(svg, `${frSmart(getIdfMapTotal())} ${mapU(2)}`, x + width - 20, y + 34, { fill: forest, size: 15, weight: 900, anchor: 'end' });
 
     const mapBox = { x: x + 24, y: y + 58, width: 352, height: 258 };
     const project = createMapProjector(idfFeatures, mapBox);
@@ -4680,13 +4715,13 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       const c = mapFeatureCenter(feature, project);
       const radius = value > 0 ? 10 + 9 * Math.sqrt(value / maxValue) : 5;
       svg.appendChild(mapSvgEl('circle', { cx: c[0], cy: c[1], r: radius, fill: value > 0 ? forest : '#ffffff', stroke: forest, 'stroke-width': 1.3 }));
-      mapAddText(svg, frSmart(value), c[0], c[1] + 4, { fill: value > 0 ? '#ffffff' : forest, size: 11, weight: 900, anchor: 'middle' });
-      mapAddText(svg, code, c[0], c[1] - radius - 4, { fill: forest, size: 8, weight: 800, anchor: 'middle' });
+      mapAddText(svg, frSmart(value), c[0], c[1] + 4, { fill: value > 0 ? '#ffffff' : forest, size: 12, weight: 900, anchor: 'middle' });
+      mapAddText(svg, code, c[0], c[1] - radius - 4, { fill: forest, size: 11, weight: 800, anchor: 'middle' });
     });
 
     const dividerY = y + 334;
     svg.appendChild(mapSvgEl('line', { x1: x + 20, y1: dividerY, x2: x + width - 20, y2: dividerY, stroke: '#b8cfc2', 'stroke-width': 1 }));
-    mapAddText(svg, 'DÉTAIL PAR DÉPARTEMENT', x + 20, dividerY + 24, { fill: forest, size: 10, weight: 900 });
+    mapAddText(svg, 'DÉTAIL PAR DÉPARTEMENT', x + 20, dividerY + 24, { fill: forest, size: 13, weight: 900 });
     const cols = [['75','77','78','91'], ['92','93','94','95']];
     cols.forEach((codes, colIndex) => {
       let yy = dividerY + 50;
@@ -4694,10 +4729,10 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       codes.forEach(code => {
         const dep = DEPARTMENTS.find(d => d.code === code);
         const value = Math.max(0, num(state.map.values?.[code]));
-        mapAddText(svg, code, listX, yy, { fill: forest, size: 9, weight: 900 });
-        mapAddText(svg, dep ? dep.name : code, listX + 24, yy, { fill: '#315849', size: 8.5 });
-        mapAddText(svg, frSmart(value), listX + 156, yy, { fill: forest, size: 10, weight: 900, anchor: 'end' });
-        yy += 24;
+        mapAddText(svg, code, listX, yy, { fill: forest, size: 12, weight: 900 });
+        mapAddText(svg, dep ? dep.name : code, listX + 26, yy, { fill: '#315849', size: 11 });
+        mapAddText(svg, frSmart(value), listX + 172, yy, { fill: forest, size: 13, weight: 900, anchor: 'end' });
+        yy += 27;
       });
     });
   }
@@ -4722,7 +4757,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       return;
     }
 
-    const project = createMapProjector(features, { x:55, y:58, width:1090, height:790 });
+    const project = createMapProjector(features, insetOff('zoomPanel') ? { x:40, y:40, width:1520, height:820 } : { x:55, y:58, width:1090, height:790 });
     const departmentValues = region.departments.map(code => Math.max(0, num(state.map.values?.[code])));
     const maxValue = Math.max(1, ...departmentValues);
     const total = departmentValues.reduce((sum, value) => sum + value, 0);
@@ -4757,21 +4792,22 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
         if (dataRuntime.connected) { circleAttrs['data-data-department'] = code; circleAttrs.class = 'data-map-clickable'; }
         svg.appendChild(mapSvgEl('circle', circleAttrs));
         mapAddText(svg, frSmart(value), c[0], c[1] + 5, { fill:'#ffffff', size:15, weight:900, anchor:'middle' });
-        mapAddText(svg, code, c[0], c[1] - radius - 7, { fill:text, size:10, weight:900, anchor:'middle' });
-        departmentLabelY = c[1] + radius + 15;
+        mapAddText(svg, code, c[0], c[1] - radius - 7, { fill:text, size:12, weight:900, anchor:'middle' });
+        departmentLabelY = c[1] + radius + 17;
       } else {
-        mapAddText(svg, code, c[0], c[1] + 4, { fill:forest, size:11, weight:900, anchor:'middle' });
+        mapAddText(svg, code, c[0], c[1] + 4, { fill:forest, size:12, weight:900, anchor:'middle' });
       }
-      if (dep && features.length <= 8) mapAddText(svg, dep.name.toUpperCase(), c[0], departmentLabelY, { fill:text, size:7.5, weight:700, anchor:'middle' });
+      if (dep && features.length <= 8) mapAddText(svg, dep.name.toUpperCase(), c[0], departmentLabelY, { fill:text, size:11, weight:700, anchor:'middle' });
     });
 
+    if (!insetOff('zoomPanel')) {
     svg.appendChild(mapSvgEl('rect', { x:1160, y:62, width:400, height:786, rx:18, fill:'#f7faf8', stroke:forest, 'stroke-width':1.5 }));
-    mapAddText(svg, 'ZOOM R\u00c9GIONAL', 1214, 102, { fill:forest, size:12, weight:900 });
-    mapAddText(svg, region.name.toUpperCase(), 1214, 132, { fill:text, size:15, weight:900 });
-    mapAddText(svg, `TOTAL ${mapU(2)}`, 1214, 178, { fill:forest, size:12, weight:900 });
+    mapAddText(svg, 'ZOOM R\u00c9GIONAL', 1214, 102, { fill:forest, size:15, weight:900 });
+    mapAddText(svg, region.name.toUpperCase(), 1214, 132, { fill:text, size:18, weight:900 });
+    mapAddText(svg, `TOTAL ${mapU(2)}`, 1214, 178, { fill:forest, size:14, weight:900 });
     mapAddText(svg, frSmart(total), 1214, 233, { fill:forest, size:46, weight:900 });
     mapAddText(svg, `${region.departments.length} d\u00e9partements affich\u00e9s`, 1214, 263, { fill:'#557567', size:11, weight:700 });
-    mapAddText(svg, 'R\u00c9PARTITION PAR D\u00c9PARTEMENT', 1214, 310, { fill:forest, size:11, weight:900 });
+    mapAddText(svg, 'R\u00c9PARTITION PAR D\u00c9PARTEMENT', 1214, 310, { fill:forest, size:14, weight:900 });
 
     const rows = region.departments
       .map(code => ({ code, dep:DEPARTMENTS.find(item => item.code === code), value:Math.max(0, num(state.map.values?.[code])) }))
@@ -4779,15 +4815,16 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const rowHeight = Math.min(38, 470 / Math.max(1, rows.length));
     let yy = 345;
     rows.forEach(item => {
-      mapAddText(svg, item.code, 1214, yy, { fill:forest, size:10.5, weight:900 });
-      mapAddText(svg, item.dep ? item.dep.name : item.code, 1250, yy, { fill:text, size:9.5, weight:700 });
-      mapAddText(svg, frSmart(item.value), 1528, yy, { fill:forest, size:11, weight:900, anchor:'end' });
+      mapAddText(svg, item.code, 1214, yy, { fill:forest, size:13, weight:900 });
+      mapAddText(svg, item.dep ? item.dep.name : item.code, 1254, yy, { fill:text, size:12.5, weight:700 });
+      mapAddText(svg, frSmart(item.value), 1528, yy, { fill:forest, size:14, weight:900, anchor:'end' });
       yy += rowHeight;
     });
 
     if (dataRuntime.connected) {
       const filtered = Math.max(0, num(state.map.dataConnectedCount));
-      mapAddText(svg, `P\u00e9rim\u00e8tre filtr\u00e9 : ${frSmart(filtered)} op\u00e9rations`, 1214, 824, { fill:'#557567', size:10, weight:600 });
+      mapAddText(svg, `P\u00e9rim\u00e8tre filtr\u00e9 : ${frSmart(filtered)} op\u00e9rations`, 1214, 824, { fill:'#557567', size:12, weight:600 });
+    }
     }
     applyTextScaleToSlide();
     if (status) status.style.display = 'none';
@@ -4807,7 +4844,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     svg.appendChild(mapSvgEl('rect', { x: 0, y: 0, width: 1600, height: 900, fill: '#ffffff' }));
 
     const features = mapGeoJSON.features.filter(feature => isMetropolitanDepartment(mapFeatureCode(feature)));
-    const project = createMapProjector(features, { x: 70, y: 80, width: 1050, height: 760 });
+    const sideOff = insetOff('total') && insetOff('idf');
+    const project = createMapProjector(features, sideOff ? { x: 40, y: 30, width: 1520, height: 840 } : { x: 70, y: 80, width: 1050, height: 760 });
     const idfTotal = getIdfMapTotal();
     const nationalValues = Object.keys(state.map.values || {})
       .filter(code => !IDF_CODES.includes(code))
@@ -4842,7 +4880,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       const radius = 11 + 20 * Math.sqrt(value / maxValue);
       svg.appendChild(mapSvgEl('circle', { cx: c[0], cy: c[1], r: radius, fill: forest, stroke: '#ffffff', 'stroke-width': 2, ...(dataRuntime.connected ? {'data-data-department':code, class:'data-map-clickable'} : {}) }));
       mapAddText(svg, frSmart(value), c[0], c[1] + 5, { fill: '#ffffff', size: 15, weight: 900, anchor: 'middle' });
-      if (dep) mapAddText(svg, dep.name.toUpperCase(), c[0], c[1] - radius - 7, { fill: text, size: 8, weight: 800, anchor: 'middle' });
+      if (dep) mapAddText(svg, dep.name.toUpperCase(), c[0], c[1] - radius - 8, { fill: text, size: 12, weight: 800, anchor: 'middle' });
     });
 
     if (idfTotal > 0) {
@@ -4851,20 +4889,21 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       const radius = Math.min(36, 13 + 20 * Math.sqrt(idfTotal / maxValue));
       svg.appendChild(mapSvgEl('circle', { cx: c[0], cy: c[1], r: radius, fill: forest, stroke: '#ffffff', 'stroke-width': 2.5, ...(dataRuntime.connected ? {'data-data-department':'IDF', class:'data-map-clickable'} : {}) }));
       mapAddText(svg, frSmart(idfTotal), c[0], c[1] + 6, { fill: '#ffffff', size: 17, weight: 900, anchor: 'middle' });
-      mapAddText(svg, 'ÎLE-DE-FRANCE', c[0], c[1] - radius - 9, { fill: text, size: 10, weight: 900, anchor: 'middle' });
+      mapAddText(svg, 'ÎLE-DE-FRANCE', c[0], c[1] - radius - 9, { fill: text, size: 13, weight: 900, anchor: 'middle' });
     }
 
     const nationalTotal = mapTotal();
     const dromTotal = ['971','972','973','974','976'].reduce((total, code) => total + Math.max(0, num(state.map.values?.[code])), 0);
+    if (!insetOff('total')) {
     svg.appendChild(mapSvgEl('rect', { x:1160, y:80, width:400, height:260, rx: 18, fill: '#f7faf8', stroke: forest, 'stroke-width': 1.5 }));
-    mapAddText(svg, `TOTAL ${mapU(2)}`, 1192, 120, { fill: forest, size: 14, weight: 900 });
+    mapAddText(svg, `TOTAL ${mapU(2)}`, 1192, 120, { fill: forest, size: 17, weight: 900 });
     mapAddText(svg, frSmart(nationalTotal), 1192, 185, { fill: forest, size: 48, weight: 900 });
     if(dataRuntime.connected){const filtered=Math.max(0,num(state.map.dataConnectedCount));const missing=Math.max(0,num(state.map.dataUnmappedCount));mapAddText(svg, state.map.unit&&state.map.unit!=='operations'?`Opérations cartographiées : ${frSmart(state.map.dataMappedCount)} / ${frSmart(filtered)}`:`Cartographiées : ${frSmart(nationalTotal)} / ${frSmart(filtered)}`, 1192, 214, { fill:text, size:11, weight:800 });if(missing>0)mapAddText(svg, `${frSmart(missing)} opération${missing>1?'s':''} sans département reconnu`, 1192, 236, { fill:'#9a4b2f', size:10.5, weight:700 });const nm=Math.max(0,num(state.map.dataNoMetric));if(nm>0)mapAddText(svg, `${frSmart(nm)} opération${nm>1?'s':''} sans ${mapU(1)} renseigné${nm>1?'s':''}`, 1192, missing>0?252:236, { fill:'#9a4b2f', size:10.5, weight:700 });}
-    mapAddText(svg, `Île-de-France : ${frSmart(idfTotal)}`, 1192, dataRuntime.connected?262:220, { fill: text, size: 13, weight: 700 });
-    if (dromTotal > 0) mapAddText(svg, `DROM saisis : ${frSmart(dromTotal)} (hors carte principale)`, 1192, dataRuntime.connected?286:248, { fill: '#557567', size: 11, weight: 600 });
-    mapAddText(svg, 'Fond blanc · contours départementaux vert forêt', 1192, dataRuntime.connected?310:286, { fill: '#557567', size: 10, weight: 600 });
-
-    drawIdfMapInset(svg, features);
+    mapAddText(svg, `Île-de-France : ${frSmart(idfTotal)}`, 1192, dataRuntime.connected?262:220, { fill: text, size: 15, weight: 700 });
+    if (dromTotal > 0) mapAddText(svg, `DROM saisis : ${frSmart(dromTotal)} (hors carte principale)`, 1192, dataRuntime.connected?286:248, { fill: '#557567', size: 12.5, weight: 600 });
+    mapAddText(svg, 'Fond blanc · contours départementaux vert forêt', 1192, dataRuntime.connected?310:286, { fill: '#557567', size: 11.5, weight: 600 });
+    }
+    if (!insetOff('idf')) drawIdfMapInset(svg, features);
     applyTextScaleToSlide();
     if (status) status.style.display = 'none';
   }
@@ -4880,7 +4919,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const textColor = '#173b2e';
     const metroDepartments = new Set(REGIONS.filter(r => !r.overseas).flatMap(r => r.departments));
     const features = mapGeoJSON.features.filter(feature => metroDepartments.has(mapFeatureCode(feature)));
-    const project = createMapProjector(features, { x:70, y:80, width:1080, height:760 });
+    const project = createMapProjector(features, insetOff('total') && insetOff('idf') ? { x:40, y:30, width:1520, height:840 } : { x:70, y:80, width:1080, height:760 });
     const totals = mapRegionTotals();
     const metroRegions = REGIONS.filter(region => !region.overseas);
     const maxValue = Math.max(1, ...metroRegions.map(region => Math.max(0, num(totals[region.name]))));
@@ -4937,7 +4976,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       }
 
       const labelY = c[1] - (value > 0 ? radius + 10 : 0);
-      const label = mapAddText(svg, region.name.toUpperCase(), c[0], labelY, { fill:textColor, size:9.5, weight:900, anchor:'middle' });
+      const label = mapAddText(svg, region.name.toUpperCase(), c[0], labelY, { fill:textColor, size:14, weight:900, anchor:'middle' });
       if (dataRuntime.connected) { label.setAttribute('data-data-region', region.name); label.setAttribute('class','data-map-clickable'); }
     });
 
@@ -4945,27 +4984,29 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const dromRegions = REGIONS.filter(region => region.overseas);
     const dromTotal = dromRegions.reduce((total, region) => total + Math.max(0, num(totals[region.name])), 0);
 
+    if (!insetOff('total')) {
     svg.appendChild(mapSvgEl('rect', { x:1160, y:80, width:400, height:320, rx:18, fill:'#f7faf8', stroke:forest, 'stroke-width':1.5 }));
-    mapAddText(svg, `TOTAL ${mapU(2)}`, 1192, 120, { fill:forest, size:14, weight:900 });
+    mapAddText(svg, `TOTAL ${mapU(2)}`, 1192, 120, { fill:forest, size:17, weight:900 });
     mapAddText(svg, frSmart(nationalTotal), 1192, 185, { fill:forest, size:48, weight:900 });
     if(dataRuntime.connected){const filtered=Math.max(0,num(state.map.dataConnectedCount));const missing=Math.max(0,num(state.map.dataUnmappedCount));mapAddText(svg, state.map.unit&&state.map.unit!=='operations'?`Opérations cartographiées : ${frSmart(state.map.dataMappedCount)} / ${frSmart(filtered)}`:`Cartographiées : ${frSmart(nationalTotal)} / ${frSmart(filtered)}`, 1192, 214, { fill:textColor, size:11, weight:800 });if(missing>0)mapAddText(svg, `${frSmart(missing)} opération${missing>1?'s':''} sans département reconnu`, 1192, 236, { fill:'#9a4b2f', size:10.5, weight:700 });const nm=Math.max(0,num(state.map.dataNoMetric));if(nm>0)mapAddText(svg, `${frSmart(nm)} opération${nm>1?'s':''} sans ${mapU(1)} renseigné${nm>1?'s':''}`, 1192, missing>0?252:236, { fill:'#9a4b2f', size:10.5, weight:700 });}
-    mapAddText(svg, 'VUE PAR RÉGION', 1192, dataRuntime.connected?266:225, { fill:forest, size:13, weight:900 });
-    mapAddText(svg, 'Départements regroupés automatiquement', 1192, dataRuntime.connected?290:250, { fill:textColor, size:11, weight:600 });
-    mapAddText(svg, 'Limites départementales masquées', 1192, dataRuntime.connected?312:272, { fill:textColor, size:11, weight:600 });
-    if (dromTotal > 0) mapAddText(svg, `DROM saisis : ${frSmart(dromTotal)} (hors carte principale)`, 1192, dataRuntime.connected?340:302, { fill:'#557567', size:10.5, weight:600 });
+    mapAddText(svg, 'VUE PAR RÉGION', 1192, dataRuntime.connected?266:225, { fill:forest, size:15, weight:900 });
+    mapAddText(svg, 'Départements regroupés automatiquement', 1192, dataRuntime.connected?290:250, { fill:textColor, size:12.5, weight:600 });
+    mapAddText(svg, 'Limites départementales masquées', 1192, dataRuntime.connected?312:272, { fill:textColor, size:12.5, weight:600 });
+    if (dromTotal > 0) mapAddText(svg, `DROM saisis : ${frSmart(dromTotal)} (hors carte principale)`, 1192, dataRuntime.connected?340:302, { fill:'#557567', size:12, weight:600 });
+    }
 
     const topRegions = metroRegions
       .map(region => ({ name:region.name, value:Math.max(0, num(totals[region.name])) }))
       .filter(item => item.value > 0)
       .sort((a,b) => b.value - a.value)
       .slice(0, 6);
-    if (topRegions.length) {
+    if (topRegions.length && !insetOff('idf')) {
       svg.appendChild(mapSvgEl('rect', { x:1160, y:405, width:400, height:320, rx:18, fill:'#ffffff', stroke:'#c9ddd1', 'stroke-width':1.2 }));
-      mapAddText(svg, 'RÉGIONS LES PLUS REPRÉSENTÉES', 1192, 460, { fill:forest, size:12, weight:900 });
-      let yy = 498;
+      mapAddText(svg, 'RÉGIONS LES PLUS REPRÉSENTÉES', 1192, 458, { fill:forest, size:16, weight:900 });
+      let yy = 500;
       topRegions.forEach((item, i) => {
-        mapAddText(svg, `${i+1}. ${item.name}`, 1192, yy, { fill:textColor, size:11, weight:700 });
-        mapAddText(svg, frSmart(item.value), 1528, yy, { fill:forest, size:12, weight:900, anchor:'end' });
+        mapAddText(svg, `${i+1}. ${item.name}`, 1192, yy, { fill:textColor, size:15, weight:700 });
+        mapAddText(svg, frSmart(item.value), 1528, yy, { fill:forest, size:16, weight:900, anchor:'end' });
         yy += 36;
       });
     }

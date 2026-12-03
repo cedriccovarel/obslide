@@ -2271,3 +2271,15 @@ details.slide-scope-strip>summary .scope-more::after{content:'détails'}details.
 details.slide-scope-strip[open]>summary{margin-bottom:4px}
 .slide-filter-bar:has(.slide-filter-obsrow){flex-wrap:wrap}
 .slide-filter-obsrow .slide-filter-chips{flex-wrap:wrap;overflow:visible;row-gap:6px}.slide-filter-obsrow .slide-filter-item{flex:0 1 auto;min-width:0}.slide-filter-obsrow .slide-filter-chip{max-width:210px}
+
+/* V29.43 : encarts masquables — le graphique prend la place libérée */
+.slide.ins-off-tip .s-head .tip{display:none}
+.slide.ins-off-kpis .an-kpis,.slide.ins-off-kpis .city-kpis,.slide.ins-off-kpis .stakeholder-kpis,.slide.ins-off-kpis .moa-kpis{display:none}
+.slide.ins-off-kpis .an-kpis ~ .an-grid,.slide.ins-off-kpis .an-kpis ~ .an-wide{top:178px;height:682px}
+.slide.ins-off-kpis .city-list{top:178px;height:682px}
+.slide.ins-off-kpis .stakeholder-main-card{width:auto;right:55px}
+.slide.ins-off-kpis .moa-table-card{width:auto;right:55px}
+.slide.mention-list-slide.ins-off-kpis .moa-table-card{top:190px;height:630px}
+.slide.ins-off-side .social-zone-side{display:none}
+.slide.ins-off-side .social-zone-main{grid-template-columns:minmax(0,1fr)!important}
+.slide-filter-obsrow.is-off span{font-size:12px;color:#8a4b0f}
