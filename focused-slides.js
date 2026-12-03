@@ -261,10 +261,14 @@
     sold: contract.status === 'solde'
   })[population];
 
+  // V29.41 : date de décision d'un contrat dont les lignes (contrat + bâtiments) portent des années différentes :
+  // celle de la première ligne qui en a une (ligne du contrat), au lieu d'aucune — le contrat n'est plus écarté.
+  const decisionOf = items => { const all = unique(items.map(i => i.decision).filter(v => v != null));
+    return all.length > 1 ? items.find(i => i.decision != null).decision : field(items, 'decision'); };
   function contractsOf(rows) {
     return [...groupBy(rows, contractKey).values()].map(items => ({
       items, status: field(items, 'status'), rawStatus: field(items, 'rawStatus'),
-      year: field(items, 'year'), decision: field(items, 'decision'), referential: field(items, 'referential'),
+      year: field(items, 'year'), decision: decisionOf(items), decisionConflict: unique(items.map(i => i.decision).filter(v => v != null)).length > 1, referential: field(items, 'referential'),
       family: field(items, 'family'), group: field(items, 'group')
     }));
   }
@@ -368,10 +372,21 @@
       }
       case 'decisions':
       case 'decisionRefs': {
-        const key = c => def.kind === 'decisions' ? c.decision : c.referential;
-        return withBars((def.kind === 'decisions' ? chronological : rank)(barsBy(dated, key)), {
-          n: dated.filter(c => key(c)).length, base: contracts.filter(c => c.status === 'solde').length,
-          scope: basis.dated
+        const refs = def.kind === 'decisionRefs', key = c => refs ? c.referential : c.decision;
+        // V29.41 : par référentiel, la date de décision n'est pas nécessaire — les contrats soldés sans date sont comptés
+        // (réglage « Compter les contrats soldés sans date de décision », coché par défaut). Les contrats écartés sont listés.
+        const sold = contracts.filter(c => c.status === 'solde'), withUndated = refs && model.includeUndated !== false;
+        const pop = withUndated ? sold : dated, kept = pop.filter(c => key(c));
+        const list = cs => cs.slice(0, 6).map(c => String(c.items[0]?.contractId || '?')).join(', ') + (cs.length > 6 ? '…' : '');
+        const undated = sold.filter(c => c.decision == null), noKey = pop.filter(c => !key(c)), conflict = kept.filter(c => c.decisionConflict);
+        const notes = [
+          undated.length ? `${integer(undated.length)} contrat${undated.length > 1 ? 's' : ''} soldé${undated.length > 1 ? 's' : ''} sans date de décision ${withUndated ? 'compté' + (undated.length > 1 ? 's' : '') : 'écarté' + (undated.length > 1 ? 's' : '')} (${list(undated)}).` : '',
+          noKey.length ? `${integer(noKey.length)} écarté${noKey.length > 1 ? 's' : ''} : ${refs ? 'référentiel' : 'année'} absent ou contradictoire (${list(noKey)}).` : '',
+          conflict.length ? `${integer(conflict.length)} contrat${conflict.length > 1 ? 's' : ''} aux années de décision différentes selon les lignes : année de la ligne du contrat retenue (${list(conflict)}).` : ''
+        ].filter(Boolean).join(' ');
+        return withBars((refs ? rank : chronological)(barsBy(pop, key)), {
+          n: kept.length, base: sold.length,
+          scope: withUndated ? basis.sold : basis.dated, caution: [notes, result.caution].filter(Boolean).join(' ')
         });
       }
       case 'labelYears': {
@@ -521,6 +536,7 @@
       (!isSize(def) || (def.kind === 'opMean' && model.sizeDetails) ? field('Page du graphique', p('page'), 'number') : '') +
       ((usesTechnical(def) && def.unit || def.kind === 'pairedGain') ? toggleField('Courbe de centiles si un seul périmètre', p('showCurve')) : '') +
       ((usesTechnical(def) || isSize(def) && model.sizeDetails) ? toggleField('Afficher les statistiques détaillées', p('showStats')) : '') +
+      (def.kind === 'decisionRefs' ? toggleField('Compter les contrats soldés sans date de décision', p('includeUndated')) : '') +
       toggleField('Afficher la clé de lecture', p('showReading')) + '</div>';
   }
 
