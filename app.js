@@ -2392,7 +2392,8 @@ Paris\t7">${esc(state.map.paste || '')}</textarea></div>
 
   function renderRankedListControls(kind, singularLabel) {
     const model = state[kind];
-    return `<div class="control-section moa-import-section">
+    const denom = dataRuntime.connected ? '' : `<div class="control-section"><h3>Dénominateurs des parts</h3><p class="help">Sans données connectées, indiquer le nombre d’opérations (et de logements) du panel : « Part opérations » = opérations concernées ÷ opérations du panel. Vide : parts affichées « — ».</p>${field('Opérations du panel', kind + '.panelOperations', 'number', {step:'1', min:0, allowBlank:true})}${field('Logements du panel', kind + '.panelDwellings', 'number', {step:'1', min:0, allowBlank:true})}</div>`;
+    return denom + `<div class="control-section moa-import-section">
       <h3>Importer depuis Excel / Google Sheets</h3>
       <p class="help">Copie deux colonnes : <strong>${esc(singularLabel)}</strong> puis <strong>Nombre / occurrences</strong>. La ligne d’en-tête peut être incluse.</p>
       <div class="field"><label>Liste + valeur</label><textarea rows="8" data-ranked-import-paste="1" data-kind="${esc(kind)}" placeholder="${esc(singularLabel)}	Occurrences
@@ -2580,8 +2581,34 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
         <p class="help">${cur?`Département ${esc(cur)}${communeDepName(cur)?` (${esc(communeDepName(cur))})`:''}. `:''}Pour une autre échelle départementale, duplique la slide et choisis un autre département. ${dataRuntime.connected?'Communes calculées depuis les données connectées (colonne Ville / Code INSEE, complétée par TotalRecoll dans l’Observatoire).':'Sans données connectées, la carte reprend la liste collée dans la slide « Communes des opérations ».'}</p>
         <p class="help">Fond : contours officiels des communes (geo.api.gouv.fr). Seul le code du département est envoyé ; aucune donnée d’opération ne quitte le navigateur.</p></div>`;
   }
+  /* V29.46 : « Part opérations » = opérations uniques portant la mention / performance ÷ opérations uniques du panel filtré
+     (jamais le cumul des occurrences). Chaque couple opération / libellé est déjà dédoublonné (dataAggregateTags).
+     « Part logements » = logements de ces opérations ÷ logements du panel (chaque opération comptée une fois par libellé).
+     Sans données connectées : dénominateurs saisis dans la slide (opérations / logements du panel), sinon « — ». */
+  function rankedBase(kind, model) {
+    const k = model.connectedTotals, connected = dataRuntime.connected && k && Number(k.operations) > 0;
+    const ops = connected ? Number(k.operations) : (num(model.panelOperations) > 0 ? num(model.panelOperations) : null);
+    const dw = connected ? Math.max(0, num(k.dwellings)) || null : (num(model.panelDwellings) > 0 ? num(model.panelDwellings) : null);
+    return { ops, dw, covered: connected && Number.isFinite(k.covered) ? k.covered : null, dedup: !!connected };
+  }
+  function rankedTexts(kind, model, R) {
+    const t = { ...(model.texts || {}) }, d = defaults[kind]?.texts || {}, one = kind === 'mentionList' ? 'mention' : 'performance';
+    if (R.dedup && (!t.valueHeader || t.valueHeader === d.valueHeader)) t.valueHeader = 'OPÉRATIONS CONCERNÉES';
+    if (R.ops && (!t.kpi1Title || t.kpi1Title === d.kpi1Title)) t.kpi1Title = 'OPÉRATIONS DU PANEL';
+    if (R.ops && (!t.kpi1Subtitle || t.kpi1Subtitle === d.kpi1Subtitle)) t.kpi1Subtitle = R.covered != null ? `Dénominateur des parts · ${frSmart(R.covered)} avec au moins une ${one} (couverture ${fr(R.covered / R.ops * 100, 1)} %)` : 'Dénominateur des parts (saisi dans la slide)';
+    return t;
+  }
+  const RANKED_METHOD = 'Une opération peut porter plusieurs mentions ou performances. Les pourcentages ne sont pas cumulables.';
+  function rankedNote(kind, model, R) {
+    const d = defaults[kind] || {}, base = R.ops ? ` Base : ${frSmart(R.ops)} opérations du panel${R.covered != null ? `, dont ${frSmart(R.covered)} renseignées (${fr(R.covered / R.ops * 100, 1)} %)` : ''}.` : ' Dénominateur à renseigner : parts non calculées.';
+    return (!model.note || model.note === d.note) ? RANKED_METHOD + base : model.note;
+  }
+  function rankedSubtitle(kind, model, R) { const d = defaults[kind] || {}; return R.dedup && model.subtitle === d.subtitle ? String(model.subtitle).replace('nombre d’occurrences', 'nombre d’opérations concernées') : model.subtitle; }
+  const rankedPct = (v, base) => base ? v / base * 100 : null;
+  const rankedPctText = v => v == null ? '—' : `${fr(v, 1)} %`;
+
   function renderRankedListSlide(kind) {
-    const model = state[kind], t = model.texts || {}, cols=model.columns||{};
+    const model = state[kind], cols=model.columns||{}, R = rankedBase(kind, model), t = rankedTexts(kind, model, R);
     const items = rankedItemsForDisplay(kind);
     const total = items.reduce((sum,item)=>sum+item.value,0);
     const totalDw = model.connectedTotals?.dwellings ?? items.reduce((sum,item)=>sum+item.dwellings,0);
@@ -2596,27 +2623,27 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if(cols.shareDwellings!==false) columns.push({key:'shareDw',label:t.shareDwellingsHeader||'PART LOGEMENTS',w:'170px'});
     const grid=columns.map(c=>c.w).join(' ');
     const headCell=c=>c.label;
-    return `${head(model.title, model.subtitle, '', model.note)}
+    return `${head(model.title, rankedSubtitle(kind, model, R), '', rankedNote(kind, model, R))}
       <div class="moa-table-card moa-table-card-ranked-rich card">
         <div class="moa-table-head" style="grid-template-columns:${grid}">${columns.map(c=>`<span>${esc(headCell(c))}</span>`).join('')}</div>
-        <div class="moa-table-body">${top.map((item,i)=>{const sharePct=total>0?item.value/total*100:0, shareDw=totalDw>0?item.dwellings/totalDw*100:0;const connected=dataRuntime.connected&&(kind==='mentionList'||kind==='performanceList');const tagKind=kind==='mentionList'?'mention':'performance';return `<div class="moa-table-row ${connected?'data-clickable data-ranked-clickable':''}" ${connected?`data-data-tag-kind="${tagKind}" data-data-tag-label="${esc(item.name)}" title="Afficher les opérations correspondantes"`:''} style="grid-template-columns:${grid}">${columns.map(c=>{if(c.key==='rank')return `<span>${i+1}</span>`;if(c.key==='name')return `<b>${esc(item.name)}</b>`;if(c.key==='value')return `<strong>${frSmart(item.value)}</strong>`;if(c.key==='dwellings')return `<strong>${frSmart(item.dwellings)}</strong>`;if(c.key==='buildings')return `<strong>${frSmart(item.buildings)}</strong>`;const val=c.key==='share'?sharePct:shareDw;return `<div class="moa-share compact"><span>${fr(val,1)} %</span><i><em style="width:${Math.max(0,Math.min(100,val))}%"></em></i></div>`;}).join('')}</div>`;}).join('')}</div>
+        <div class="moa-table-body">${top.map((item,i)=>{const sharePct=rankedPct(item.value,R.ops), shareDw=rankedPct(item.dwellings,R.dw);const connected=dataRuntime.connected&&(kind==='mentionList'||kind==='performanceList');const tagKind=kind==='mentionList'?'mention':'performance';return `<div class="moa-table-row ${connected?'data-clickable data-ranked-clickable':''}" ${connected?`data-data-tag-kind="${tagKind}" data-data-tag-label="${esc(item.name)}" title="Afficher les opérations correspondantes"`:''} style="grid-template-columns:${grid}">${columns.map(c=>{if(c.key==='rank')return `<span>${i+1}</span>`;if(c.key==='name')return `<b>${esc(item.name)}</b>`;if(c.key==='value')return `<strong>${frSmart(item.value)}</strong>`;if(c.key==='dwellings')return `<strong>${frSmart(item.dwellings)}</strong>`;if(c.key==='buildings')return `<strong>${frSmart(item.buildings)}</strong>`;const val=c.key==='share'?sharePct:shareDw;return `<div class="moa-share compact"><span>${rankedPctText(val)}</span><i><em style="width:${Math.max(0,Math.min(100,val||0))}%"></em></i></div>`;}).join('')}</div>`;}).join('')}</div>
         ${items.length>10?`<div class="moa-more">+ ${items.length-10} ${esc(t.hiddenLabel || 'élément(s) non affiché(s)')}</div>`:''}
       </div>
       <div class="moa-kpis">
-        <div class="moa-kpi card"><span>${esc(t.kpi1Title || 'TOTAL')}</span><b>${frSmart(total)}</b><small>${esc(t.kpi1Subtitle || '')}</small></div>
+        <div class="moa-kpi card"><span>${esc(t.kpi1Title || 'TOTAL')}</span><b>${frSmart(R.ops ?? total)}</b><small>${esc(t.kpi1Subtitle || '')}</small></div>
         <div class="moa-kpi card"><span>${esc(t.kpi2Title || 'ÉLÉMENTS DISTINCTS')}</span><b>${frSmart(items.length)}</b><small>${esc(t.kpi2Subtitle || '')}</small></div>
         <div class="moa-kpi card"><span>${esc(t.kpi3Title || 'TOP 5')}</span><b>${frSmart(top5)} <small>${metric==='dwellings'?'logements':esc(t.kpi3Unit || '')}</small></b><small>${esc(t.kpi3SubtitlePrefix || 'Soit')} ${metricTotal>0?fr(top5/metricTotal*100,1):fr(0,1)} ${esc(t.kpi3SubtitleSuffix || '% du total')}</small></div>
       </div>`;
   }
 
   function cRankedListSlide(ctx, kind) {
-    const model = state[kind], t = model.texts || {}, opts=model.columns||{};
+    const model = state[kind], opts=model.columns||{}, R = rankedBase(kind, model), t = rankedTexts(kind, model, R);
     const items = rankedItemsForDisplay(kind);
     const total=items.reduce((s,i)=>s+i.value,0), totalDw=model.connectedTotals?.dwellings ?? items.reduce((s,i)=>s+i.dwellings,0);
     const metric=model.sortBy==='dwellings'?'dwellings':'value', metricTotal=metric==='dwellings'?totalDw:total;
     const top=items.slice(0,10), top5=top.slice(0,5).reduce((s,i)=>s+i[metric],0);
-    cHeader(ctx,model.title,model.subtitle,model.note);
-    if(kind==='mentionList'){cMentionListSlide(ctx,model,t,opts,items,top,total,totalDw,metric,metricTotal,top5);return;}
+    cHeader(ctx,model.title,rankedSubtitle(kind,model,R),rankedNote(kind,model,R));
+    if(kind==='mentionList'){cMentionListSlide(ctx,model,t,opts,items,top,total,totalDw,metric,metricTotal,top5,R);return;}
     const x0=55,w=1010; cr(ctx,x0,190,w,630,22,'#fff','#c3d2cf',1.2); cr(ctx,x0,190,w,54,22,'#eef4f1');
     const cols=[{key:'rank',label:'#',w:42},{key:'name',label:t.itemHeader||'LIBELLÉ',w:270},{key:'value',label:t.valueHeader||'OCCURRENCES',w:90}];
     if(opts.dwellings!==false)cols.push({key:'dwellings',label:t.dwellingsHeader||'TOTAL LOGEMENTS',w:105});
@@ -2625,18 +2652,18 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if(opts.shareDwellings!==false)cols.push({key:'shareDw',label:t.shareDwellingsHeader||'PART LOGEMENTS',w:180});
     const base=cols.reduce((a,c)=>a+c.w,0), scale=970/base; let xx=75;
     cols.forEach(c=>{c.x=xx;c.dw=c.w*scale;xx+=c.dw;cwrap(ctx,c.label,c.x+(c.key==='rank'?c.dw/2:4),222,c.dw-8,8.7,900,EXPORT_TEXT,1.04,2,c.key==='rank'?'center':'left');});
-    top.forEach((item,i)=>{const y=270+i*49;ctx.strokeStyle='#e3ebe8';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(75,y+22);ctx.lineTo(1045,y+22);ctx.stroke();const pct=total>0?item.value/total*100:0,pctDw=totalDw>0?item.dwellings/totalDw*100:0;cols.forEach(c=>{if(c.key==='rank')ct(ctx,String(i+1),c.x+c.dw/2,y,11,800,EXPORT_MUTED,'center','middle');else if(c.key==='name')cwrap(ctx,item.name,c.x+4,y-8,c.dw-8,12.2,800,EXPORT_TEXT,1.08,2);else if(c.key==='value')ct(ctx,frSmart(item.value),c.x+c.dw/2,y,12.5,900,EXPORT_TEXT,'center','middle');else if(c.key==='dwellings')ct(ctx,frSmart(item.dwellings),c.x+c.dw/2,y,12.5,900,EXPORT_TEXT,'center','middle');else if(c.key==='buildings')ct(ctx,frSmart(item.buildings),c.x+c.dw/2,y,12.5,900,EXPORT_TEXT,'center','middle');else{const val=c.key==='share'?pct:pctDw;ct(ctx,`${fr(val,1)} %`,c.x+4,y-5,10.5,800,EXPORT_MUTED,'left','middle');cr(ctx,c.x+4,y+7,c.dw-12,8,4,'#e7efec');cr(ctx,c.x+4,y+7,(c.dw-12)*Math.max(0,Math.min(100,val))/100,8,4,EXPORT_GREEN);}});});
+    top.forEach((item,i)=>{const y=270+i*49;ctx.strokeStyle='#e3ebe8';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(75,y+22);ctx.lineTo(1045,y+22);ctx.stroke();const pct=rankedPct(item.value,R.ops),pctDw=rankedPct(item.dwellings,R.dw);cols.forEach(c=>{if(c.key==='rank')ct(ctx,String(i+1),c.x+c.dw/2,y,11,800,EXPORT_MUTED,'center','middle');else if(c.key==='name')cwrap(ctx,item.name,c.x+4,y-8,c.dw-8,12.2,800,EXPORT_TEXT,1.08,2);else if(c.key==='value')ct(ctx,frSmart(item.value),c.x+c.dw/2,y,12.5,900,EXPORT_TEXT,'center','middle');else if(c.key==='dwellings')ct(ctx,frSmart(item.dwellings),c.x+c.dw/2,y,12.5,900,EXPORT_TEXT,'center','middle');else if(c.key==='buildings')ct(ctx,frSmart(item.buildings),c.x+c.dw/2,y,12.5,900,EXPORT_TEXT,'center','middle');else{const val=c.key==='share'?pct:pctDw;ct(ctx,rankedPctText(val),c.x+4,y-5,10.5,800,EXPORT_MUTED,'left','middle');cr(ctx,c.x+4,y+7,c.dw-12,8,4,'#e7efec');cr(ctx,c.x+4,y+7,(c.dw-12)*Math.max(0,Math.min(100,val||0))/100,8,4,EXPORT_GREEN);}});});
     if(items.length>10)ct(ctx,`+ ${items.length-10} ${t.hiddenLabel || 'élément(s) non affiché(s)'}`,140,785,13,800,EXPORT_GREEN,'left','middle');
-    cr(ctx,1100,190,445,188,18,'#fff',EXPORT_GREEN,1.2);ct(ctx,t.kpi1Title||'TOTAL',1130,230,12,900,EXPORT_GREEN);ct(ctx,frSmart(total),1130,300,48,900,EXPORT_GREEN);cwrap(ctx,t.kpi1Subtitle||'',1130,340,370,12,600,EXPORT_TEXT,1.15,2);
+    cr(ctx,1100,190,445,188,18,'#fff',EXPORT_GREEN,1.2);ct(ctx,t.kpi1Title||'TOTAL',1130,230,12,900,EXPORT_GREEN);ct(ctx,frSmart(R.ops??total),1130,300,48,900,EXPORT_GREEN);cwrap(ctx,t.kpi1Subtitle||'',1130,340,370,12,600,EXPORT_TEXT,1.15,2);
     cr(ctx,1100,405,445,188,18,'#fff',EXPORT_GREEN,1.2);ct(ctx,t.kpi2Title||'ÉLÉMENTS DISTINCTS',1130,445,12,900,EXPORT_GREEN);ct(ctx,frSmart(items.length),1130,515,48,900,EXPORT_GREEN);cwrap(ctx,t.kpi2Subtitle||'',1130,555,370,12,600,EXPORT_TEXT,1.15,2);
     cr(ctx,1100,620,445,200,18,'#fff',EXPORT_GREEN,1.2);ct(ctx,t.kpi3Title||'TOP 5',1130,660,12,900,EXPORT_GREEN);ct(ctx,frSmart(top5),1130,728,48,900,EXPORT_GREEN);ct(ctx,metric==='dwellings'?'logements':(t.kpi3Unit||''),1245,728,13,700,EXPORT_TEXT);cwrap(ctx,`${t.kpi3SubtitlePrefix||'Soit'} ${metricTotal>0?fr(top5/metricTotal*100,1):fr(0,1)} ${t.kpi3SubtitleSuffix||'% du total'}`,1130,770,370,13,700,EXPORT_TEXT,1.15,2);
   }
 
 
   // V29.15 — Mentions : chiffres clés en bandeau, tableau pleine largeur (même disposition que l'aperçu)
-  function cMentionListSlide(ctx,model,t,opts,items,top,total,totalDw,metric,metricTotal,top5) {
+  function cMentionListSlide(ctx,model,t,opts,items,top,total,totalDw,metric,metricTotal,top5,R=rankedBase('mentionList',model)) {
     const kpis=[
-      [t.kpi1Title||'TOTAL',frSmart(total),'',t.kpi1Subtitle||''],
+      [t.kpi1Title||'TOTAL',frSmart(R.ops??total),'',t.kpi1Subtitle||''],
       [t.kpi2Title||'ÉLÉMENTS DISTINCTS',frSmart(items.length),'',t.kpi2Subtitle||''],
       [t.kpi3Title||'TOP 5',frSmart(top5),metric==='dwellings'?'logements':(t.kpi3Unit||''),`${t.kpi3SubtitlePrefix||'Soit'} ${metricTotal>0?fr(top5/metricTotal*100,1):fr(0,1)} ${t.kpi3SubtitleSuffix||'% du total'}`]
     ];
@@ -2651,7 +2678,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if(opts.shareDwellings!==false)cols.push({key:'shareDw',label:t.shareDwellingsHeader||'PART LOGEMENTS',w:170});
     const inner=w-24, fixed=cols.reduce((a,c)=>a+c.w,0); cols.find(c=>c.key==='name').w=Math.max(190,inner-fixed);
     let xx=x0+12; cols.forEach(c=>{c.x=xx;c.dw=c.w;xx+=c.dw;cwrap(ctx,c.label,c.x+(c.key==='rank'?c.dw/2:5),y0+headH/2-2,c.dw-10,10,900,EXPORT_TEXT,1.08,2,c.key==='rank'?'center':'left');});
-    top.forEach((item,i)=>{const y=rowY+i*rowH;ctx.strokeStyle='#e3ebe8';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x0+12,y+rowH/2);ctx.lineTo(x0+w-12,y+rowH/2);ctx.stroke();const pct=total>0?item.value/total*100:0,pctDw=totalDw>0?item.dwellings/totalDw*100:0;cols.forEach(c=>{if(c.key==='rank')ct(ctx,String(i+1),c.x+c.dw/2,y,11,800,EXPORT_MUTED,'center','middle');else if(c.key==='name'){ctx.save();ctx.font='800 13px Arial, Helvetica, sans-serif';const oneLine=ctx.measureText(item.name).width<=c.dw-10;ctx.restore();cwrap(ctx,item.name,c.x+5,oneLine?y+4:y-4,c.dw-10,13,800,EXPORT_TEXT,1.12,2);}else if(c.key==='value')ct(ctx,frSmart(item.value),c.x+c.dw/2,y,13,900,EXPORT_TEXT,'center','middle');else if(c.key==='dwellings')ct(ctx,frSmart(item.dwellings),c.x+c.dw/2,y,13,900,EXPORT_TEXT,'center','middle');else if(c.key==='buildings')ct(ctx,frSmart(item.buildings),c.x+c.dw/2,y,13,900,EXPORT_TEXT,'center','middle');else{const val=c.key==='share'?pct:pctDw;ct(ctx,`${fr(val,1)} %`,c.x+5,y,11,850,EXPORT_MUTED,'left','middle');cr(ctx,c.x+57,y-3.5,c.dw-67,7,3.5,'#e7efec');cr(ctx,c.x+57,y-3.5,(c.dw-67)*Math.max(0,Math.min(100,val))/100,7,3.5,EXPORT_GREEN);}});});
+    top.forEach((item,i)=>{const y=rowY+i*rowH;ctx.strokeStyle='#e3ebe8';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x0+12,y+rowH/2);ctx.lineTo(x0+w-12,y+rowH/2);ctx.stroke();const pct=rankedPct(item.value,R.ops),pctDw=rankedPct(item.dwellings,R.dw);cols.forEach(c=>{if(c.key==='rank')ct(ctx,String(i+1),c.x+c.dw/2,y,11,800,EXPORT_MUTED,'center','middle');else if(c.key==='name'){ctx.save();ctx.font='800 13px Arial, Helvetica, sans-serif';const oneLine=ctx.measureText(item.name).width<=c.dw-10;ctx.restore();cwrap(ctx,item.name,c.x+5,oneLine?y+4:y-4,c.dw-10,13,800,EXPORT_TEXT,1.12,2);}else if(c.key==='value')ct(ctx,frSmart(item.value),c.x+c.dw/2,y,13,900,EXPORT_TEXT,'center','middle');else if(c.key==='dwellings')ct(ctx,frSmart(item.dwellings),c.x+c.dw/2,y,13,900,EXPORT_TEXT,'center','middle');else if(c.key==='buildings')ct(ctx,frSmart(item.buildings),c.x+c.dw/2,y,13,900,EXPORT_TEXT,'center','middle');else{const val=c.key==='share'?pct:pctDw;ct(ctx,rankedPctText(val),c.x+5,y,11,850,EXPORT_MUTED,'left','middle');cr(ctx,c.x+57,y-3.5,c.dw-67,7,3.5,'#e7efec');cr(ctx,c.x+57,y-3.5,(c.dw-67)*Math.max(0,Math.min(100,val||0))/100,7,3.5,EXPORT_GREEN);}});});
     if(items.length>10)ct(ctx,`+ ${items.length-10} ${t.hiddenLabel || 'élément(s) non affiché(s)'}`,x0+28,y0+504-20,13,800,EXPORT_GREEN,'left','middle');
   }
 
@@ -8492,8 +8519,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     else if(type==='moaList')model.items=dataAggregateMoa(ops);
     else if(ANALYTICS_TYPES.includes(type))window.OBSAnalytics.aggregate(type,ops,model,{dataNumber,tags:dataAggregateTags,anonymized:!!dataRuntime.anonymized,allOps:dataRuntime.operations,contracts:dataContractList});
     else if(type==='stakeholderSplit')model.items=dataAggregateNamed(ops,o=>o.moaType||'Non précisé').map(x=>({name:x.name,value:x.value}));
-    else if(type==='mentionList'){model.items=dataAggregateTags(ops,'mention');model.connectedTotals={dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}
-    else if(type==='performanceList'){model.items=dataAggregateTags(ops,'performance');model.connectedTotals={dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}
+    else if(type==='mentionList'){model.items=dataAggregateTags(ops,'mention');model.connectedTotals={operations:ops.length,covered:ops.filter(o=>dataHasTag(o,'mention')).length,dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}
+    else if(type==='performanceList'){model.items=dataAggregateTags(ops,'performance');model.connectedTotals={operations:ops.length,covered:ops.filter(o=>dataHasTag(o,'performance')).length,dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}
     else if(type==='labels'){model.labels=dataAggregateTags(ops,'mention');model.performances=dataAggregateTags(ops,'performance');}
     else if(type==='evolution'){const basis=dataEvolutionBasis(ops,model.yearBasis);model.basisUsed=basis;model.undated=ops.filter(o=>!dataEvolutionYear(o,basis)).length;const ex={},mode=['detail','active'].includes(model.statusMode)?model.statusMode:'all';model.rows=dataAggregateEvolution(ops,basis,mode,ex);model.statusExcluded=mode==='active'?ex:null;model.statusTotals=ops.filter(o=>dataEvolutionYear(o,basis)).reduce((t,o)=>{t[o.contractState||'active']=(t[o.contractState||'active']||0)+1;return t;},{});const present=new Set(model.rows.flatMap(r=>['ln','lr','tn','tr','te'].filter(k=>r[k]>0)));model.visible={ln:present.has('ln'),lr:present.has('lr'),tn:present.has('tn'),tr:present.has('tr'),te:present.has('te')};if(model.solo&&present.has(model.solo))for(const k of Object.keys(model.visible))model.visible[k]=k===model.solo;}
     else if(type==='heatingMatrix'){const a=dataAggregateMatrix(ops,'heatingBefore','heatingAfter');model.vectors=a.vectors;model.values=a.values;}
