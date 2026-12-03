@@ -280,7 +280,8 @@
   };
   function tagBars(contracts, values, unit = contractUnit) {
     const tags = contracts.flatMap(contract => unique(values(contract)).map(label => ({ label })));
-    return { bars: rank(barsBy(tags, tag => tag.label)), n: contracts.filter(c => values(c).length).length, base: contracts.length, unit };
+    const n = contracts.filter(c => values(c).length).length;
+    return { bars: rank(barsBy(tags, tag => tag.label)), n, base: contracts.length, unit, shareBase: n }; // V29.38 : un contrat peut porter plusieurs mentions → % des contrats concernés
   }
 
   function cancellationBars(contracts, group, rate) {
@@ -321,7 +322,7 @@
       case 'contractYears':
         return withBars(chronological(barsBy(contracts, c => c.year)), { n: contracts.filter(c => c.year).length, scope: allScope + ' Année de création de l’affaire.' });
       case 'statuses':
-        return withBars(rank(barsBy(contracts, c => c.rawStatus || 'Statut absent ou contradictoire')), { n: n - excludedStatus });
+        return withBars(rank(barsBy(contracts, c => c.rawStatus || 'Statut absent ou contradictoire')), { n: n - excludedStatus, statusColors: true });
       case 'cancelTotal': {
         const [item] = cancellationBars(contracts, () => 'Total', true);
         return { ...result, n: n - excludedStatus, big: item?.value, unit: '%', message: item ? item.detail + ' contrats annulés / contrats de la cohorte' : '', caution: [lessHistory, exclusions].join(' ') };
@@ -559,8 +560,16 @@
     return wrap(value, size, width, opts.weight).map((line, i) => text(line, x, y + i * size * 1.22, size, opts)).join('');
   }
 
+  // V29.38 : couleurs des statuts de contrat — annulé / abandonné gris, version préliminaire vert terne,
+  // en cours vert franc, soldé vert forêt plus sombre ; autre statut : vert habituel.
+  const statusColor = label => { const n = norm(label);
+    return /annul|abandon/.test(n) ? '#9aa5a0' : /prelim/.test(n) ? '#8aa596' : /\bsold/.test(n) ? '#0d3b28' : /en cours/.test(n) ? '#1f9a55' : green; };
+  const pct = v => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: v < 10 ? 1 : 0 }).format(v) + ' %';
   function barChart(bars, result, top, bottom) {
     const values = bars.flatMap(item => [item.value, item.before]).filter(Number.isFinite);
+    // Base des pourcentages : toutes les barres (pas seulement la page affichée) ; aucune pour les taux, les avant / après et les valeurs négatives.
+    const allValues = (result.bars || bars).map(item => item.value).filter(Number.isFinite);
+    const pctBase = result.legend || result.unit === '%' || allValues.some(v => v < 0) ? 0 : (result.shareBase || allValues.reduce((a, b) => a + b, 0));
     const lo = Math.min(0, ...values), hi = Math.max(0, ...values);
     const width = 645, start = 576;
     const pos = value => start + width * (value - lo) / (hi - lo || 1);
@@ -580,7 +589,15 @@
       out += paragraph(item.label, 54, labelY, labelSize, 502, { weight: 700 });
       if (item.detail) out += text(item.detail, 54, y + band * .36, Math.min(17, band * .22), { color: muted });
       if (result.legend) out += rectangle(zero, y - thickness - 4, pos(item.before) - zero, thickness, blue, 4);
-      if (Number.isFinite(item.value)) out += rectangle(Math.min(zero, pos(item.value)), y - (result.legend ? -4 : thickness / 2), Math.abs(pos(item.value) - zero), thickness, green, 4);
+      const color = result.statusColors ? statusColor(item.label) : green;
+      if (Number.isFinite(item.value)) out += rectangle(Math.min(zero, pos(item.value)), y - (result.legend ? -4 : thickness / 2), Math.abs(pos(item.value) - zero), thickness, color, 4);
+      // V29.38 : part de la barre (% du total des barres, ou des contrats concernés pour les mentions multiples) ;
+      // dans la barre en blanc si elle y tient, sinon à sa droite dans la couleur de la barre ; jamais de fond.
+      if (pctBase > 0 && Number.isFinite(item.value) && item.value > 0) {
+        const label = pct(item.value / pctBase * 100), size = Math.max(13, Math.min(22, thickness * .62)), tw = label.length * size * .56;
+        const x0 = pos(0), x1 = pos(item.value), inside = x1 - x0 >= tw + 22;
+        out += text(label, inside ? x1 - 10 : x1 + 10, y + size * .36, size, { anchor: inside ? 'end' : 'start', weight: 700, color: inside ? '#ffffff' : color });
+      }
       const val = Number.isFinite(item.value) ? fmt(item.value) : '—';
       out += text(result.legend ? fmt(item.before) + ' → ' + val : val, 1508, y + 7, 24, { anchor: 'end', weight: 700 });
     });

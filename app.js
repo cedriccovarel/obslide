@@ -2681,7 +2681,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   function dataSelectionIncludes(selection,value){return selection===null||selection===undefined||selection.some(v=>dataNorm(v)===dataNorm(value));}
   function dataFilterOps(ops,f={}){
     const ff=f||{};
-    return dataApplyLaunchScope(ops).filter(o=>{
+    return dataApplyLaunchScope(ops,scopeAllOf(ff)).filter(o=>{
       if(Array.isArray(ff.years) && !ff.years.some(v=>String(v)===String(o.year||'')))return false;
       if(Array.isArray(ff.referentials) && !ff.referentials.some(v=>dataNorm(v)===dataNorm(o.referential)))return false;
       if(Array.isArray(ff.moas) && !ff.moas.some(v=>dataNorm(v)===dataNorm(o.moa)))return false;
@@ -2701,7 +2701,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   function dataFilterKey(f){const o={};DATA_SLIDE_FILTER_DEFS.forEach(d=>{const v=f?.[d.key];o[d.key]=Array.isArray(v)?[...v].map(x=>dataNorm(x)).sort():null;});return JSON.stringify(o);}
   function dataFingerprint(codes){let h=0x811c9dc5;for(const c of codes){for(let i=0;i<c.length;i++){h^=c.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}h^=0x7c;h=Math.imul(h,0x01000193)>>>0;}return (h>>>0).toString(36).toUpperCase().padStart(6,'0').slice(-6);}
   const dataPerimeterCache=new Map();
-  function dataPerimeter(model){const f=dataSlideFilter(model),key=dataFilterKey(f)+'|'+(dataScopeAll?'tous':'obs')+'|'+(dataLaunchScope?._codeSet?.size||0);
+  function dataPerimeter(model){const f=dataSlideFilter(model),key=dataFilterKey(f)+'|'+(scopeAllOf(f)?'tous':'obs')+'|'+(dataLaunchScope?._codeSet?.size||0);
     const hit=dataPerimeterCache.get(key);if(hit&&hit.base===dataRuntime.operations)return hit;
     const ops=dataFilterOps(dataRuntime.operations,f),list=ops.map(dataOpKey).sort();
     const per={key,filterKey:dataFilterKey(f),base:dataRuntime.operations,ops,n:ops.length,codes:new Set(list),fp:dataFingerprint(list),contracts:ops.reduce((s,o)=>s+dataContractRows(o).length,0),rows:ops.reduce((s,o)=>s+Math.max(1,o.rawRows?.length||0),0)};per.byStatus=dataContractStatus(ops);
@@ -2736,9 +2736,9 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     </div>`;
   }
   function dataLaunchScopeHtml(){
-    const can=!(dataRuntime.mode==='observatoire'&&!dataRuntime.otherReceived), total=dataRuntime.connected?dataRuntime.operations.length:0;
-    const toggle=dataLaunchScope?`<label class="slide-filter-scope-limit" title="${can?(dataScopeAll?`Sans périmètre : les ${frSmart(total)} contrats disponibles`:'Décocher pour utiliser tous les contrats disponibles sur l’Observatoire'):'Mettre à jour l’Observatoire (V6.67) pour transmettre aussi les contrats hors périmètre'}"><input type="checkbox" data-scope-limit="1"${dataScopeAll?'':' checked'}${can&&!dataOthersPending?'':' disabled'}> Limiter au périmètre Observatoire${dataOthersPending?' (chargement…)':''}</label>`:'';
-    return dataLaunchScope?toggle+`<div class="slide-filter-launch-scope${dataScopeAll?' is-off':''}"><div><b>Périmètre Observatoire${dataScopeAll?' (non appliqué)':''}</b><span title="${esc(dataLaunchScope.summary||'')}">${esc(dataLaunchScope.summary||`${dataLaunchScope.operationCodes?.length||0} opérations transmises`)} · ${frSmart(dataLaunchScope.operationCodes?.length||0)} opérations</span></div><button type="button" data-clear-newosb-scope="1" title="Retirer le périmètre transmis par l’Observatoire" aria-label="Retirer le périmètre transmis par l’Observatoire">×</button></div>`:'';
+    const all=curScopeAll(),can=!(dataRuntime.mode==='observatoire'&&!dataRuntime.otherReceived), total=dataRuntime.connected?dataRuntime.operations.length:0;
+    const toggle=dataLaunchScope?`<label class="slide-filter-scope-limit" title="${can?(all?`Sans périmètre : les ${frSmart(total)} contrats disponibles`:'Décocher pour utiliser tous les contrats disponibles sur l’Observatoire'):'Mettre à jour l’Observatoire (V6.67) pour transmettre aussi les contrats hors périmètre'}"><input type="checkbox" data-scope-limit="1"${all?'':' checked'}${can&&!dataOthersPending?'':' disabled'}> Limiter au périmètre Observatoire <small>(cette slide)</small>${dataOthersPending?' (chargement…)':''}</label>`:'';
+    return dataLaunchScope?toggle+`<div class="slide-filter-launch-scope${all?' is-off':''}"><div><b>Périmètre Observatoire${all?' (non appliqué)':''}</b><span title="${esc(dataLaunchScope.summary||'')}">${esc(dataLaunchScope.summary||`${dataLaunchScope.operationCodes?.length||0} opérations transmises`)} · ${frSmart(dataLaunchScope.operationCodes?.length||0)} opérations</span></div><button type="button" data-clear-newosb-scope="1" title="Retirer le périmètre transmis par l’Observatoire" aria-label="Retirer le périmètre transmis par l’Observatoire">×</button></div>`:'';
   }
   function dataRenderSlideFilterBar(){
     if(tabType(activeTab)==='nexityMap') return window.OBSNexityMap.toolbar(state.nexityMap);
@@ -2796,12 +2796,14 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
 
     slideFilterToolbar.addEventListener('change',e=>{
       const t=e.target; if(!t?.matches?.('[data-scope-limit]')) return;
-      dataSetScopeAll(!t.checked);
-      if(dataScopeAll&&dataRuntime.mode==='observatoire'&&!dataRuntime.othersLoaded){ if(dataRequestObservatoireOthers()){ toast('Chargement des contrats hors périmètre depuis l’Observatoire…'); try{ dataRenderSlideFilterToolbar(); }catch{} return; } }
+      const sm=state[tabType(activeTab)]; if(!sm) return;
+      dataSlideFilter(sm).scopeAll=!t.checked; saveState();
+      if(DATA_CONNECTED_TYPES.includes(tabType(activeTab)))dataApplyToModel(tabType(activeTab),sm,dataRuntime.operations);
+      if(!t.checked&&dataRuntime.mode==='observatoire'&&!dataRuntime.othersLoaded){ if(dataRequestObservatoireOthers()){ toast('Chargement des contrats hors périmètre depuis l’Observatoire…'); try{ dataRenderSlideFilterToolbar(); }catch{} return; } }
       if(dataRuntime.connected) dataSyncViews();
       try{ dataUpdateBadge(); dataRenderSlideFilterToolbar(); renderControls(); renderSlide(); }catch(err){ console.error(err); }
-      const n=dataRuntime.filtered?.length||0;
-      toast(dataScopeAll?`Sans périmètre : ${n} opération${n>1?'s':''} (tous les contrats disponibles). Exigences : celles transmises par l’Observatoire.`:`Périmètre de l’Observatoire : ${n} opération${n>1?'s':''}.`);
+      const n=dataPerimeter(sm).n;
+      toast(!t.checked?`Sans périmètre : ${n} opération${n>1?'s':''} (tous les contrats disponibles). Exigences : celles transmises par l’Observatoire.`:`Périmètre de l’Observatoire : ${n} opération${n>1?'s':''}.`);
     });
     slideFilterToolbar.addEventListener('click',e=>{
       const clearScope=e.target.closest('[data-clear-newosb-scope]');
@@ -3324,7 +3326,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const fromBilan = activeBilanSlide();
     if (fromBilan ? bilanBookFor(type) === state.bilanWorkbook : !DATA_CONNECTED_TYPES.includes(type)) return '';
     const f = dataSlideFilter(model), per = dataPerimeter(model), dates = dataObservedDates();
-    const src = dataRuntime.mode === 'observatoire' ? (dataScopeAll ? 'Observatoire, tous les contrats' : 'Observatoire') : dataRuntime.mode === 'appsScript' ? 'Google Sheet (Apps Script)' : 'tableau importé';
+    const src = dataRuntime.mode === 'observatoire' ? (scopeAllOf(f) ? 'Observatoire, tous les contrats' : 'Observatoire') : dataRuntime.mode === 'appsScript' ? 'Google Sheet (Apps Script)' : 'tableau importé';
     const parts = [`Source : ${src}`, `données du ${perimDay(Date.UTC(dates.loaded.getFullYear(), dates.loaded.getMonth(), dates.loaded.getDate()))}`];
     if (dates.max) parts.push(`dernière date observée ${perimDay(dates.max)}`);
     parts.push(`Année (création) : ${perimList(f.years, 'toutes', 'aucune')}`, `Référentiel : ${perimList(f.referentials, 'tous', 'aucun')}`);
@@ -3332,7 +3334,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if (Array.isArray(f.moas)) parts.push(`Maître d’ouvrage : ${perimList(f.moas, 'tous', 'aucun')}`);
     if (Array.isArray(f.statuses)) parts.push(`Statut : ${perimList(f.statuses, 'tous', 'aucun')}`);
     const obs = String(dataLaunchScope?.summary || '').replace(/\s+/g, ' ').trim();
-    if (obs && dataRuntime.mode === 'observatoire' && !dataScopeAll) parts.push(`Filtres Observatoire : ${obs.length > 90 ? obs.slice(0, 89) + '…' : obs}`);
+    if (obs && dataRuntime.mode === 'observatoire' && !scopeAllOf(f)) parts.push(`Filtres Observatoire : ${obs.length > 90 ? obs.slice(0, 89) + '…' : obs}`);
     parts.push(`${frSmart(per.n)} opération${per.n > 1 ? 's' : ''}`, `panel ${dataRuntime.anonymized ? 'anonymisé' : per.fp}`);
     try { ctRegister(per, f, [ctText(model?.title || '') || tabLabel(activeTab)]); clearTimeout(ctRegister.t); ctRegister.t = setTimeout(ctSaveRegistry, 1500); } catch {}
     const text = 'Périmètre · ' + parts.join(' · ');
@@ -3380,7 +3382,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if (!dataRuntime.connected) return null;
     const r = dataRuntime, src = r.sources || {}, out = [];
     if (r.mode === 'observatoire') {
-      out.push('Observatoire du bâtiment durable, bouton « Générateur de rapports »' + (dataScopeAll ? ' — case « Limiter au périmètre Observatoire » décochée (tous les contrats)' : ' — périmètre de l’Observatoire'));
+      out.push('Observatoire du bâtiment durable, bouton « Générateur de rapports » — périmètre (filtres de l’Observatoire ou tous les contrats) indiqué pour chaque slide');
       const s = src.sheet || {};
       if (s.spreadsheet || s.sheet) out.push(`Classeur Google Sheet « ${s.spreadsheet || '?'} », onglet « ${s.sheet || 'OPERATIONS'} »${s.modifiedAt ? `, modifié le ${ctWhen(s.modifiedAt)}` : ''}${s.readAt ? `, lu le ${ctWhen(s.readAt)}` : ''}${s.scriptVersion ? ` (script OPERATIONS ${s.scriptVersion})` : ''}`);
       else out.push('Nom du classeur non transmis par l’Observatoire (Observatoire antérieur à V6.72).');
@@ -3455,6 +3457,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       const FL = { years: ['Année (création)', 'aucune'], referentials: ['Référentiel', 'aucun'], mentions: ['Mentions', 'aucune'], moas: ['Maître d’ouvrage', 'aucun'], statuses: ['Évaluation, statut', 'aucun'] };
       const active = Object.entries(FL).filter(([k]) => Array.isArray(f[k])).map(([k, [l, none]]) => `${l} : ${ctList(f[k], '', none)}`);
       e.filters.push(active.length ? `Filtres de la slide : ${active.join(' · ')}` : 'Filtres de la slide : aucun (toutes les opérations de la source)');
+      if (dataRuntime.mode === 'observatoire' && dataLaunchScope) e.filters.unshift(scopeAllOf(f) ? 'Périmètre : tous les contrats (case « Limiter au périmètre Observatoire » décochée)' : 'Périmètre : filtres de l’Observatoire (voir en-tête)');
       e.filters.push(`${frSmart(per.n)} opération${per.n > 1 ? 's' : ''} · ${frSmart(per.contracts)} contrat${per.contracts > 1 ? 's' : ''}`);
       e.panel = dataRuntime.anonymized ? 'anonymisé' : per.fp;
       ctRegister(per, f, [e.title || tabLabel(tabId)]);
@@ -3526,7 +3529,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const sl = [...new Set([...(e.slides || []), ...slides.filter(Boolean)])].slice(-12);
     const same = cur && cur.n === per.n && cur.src === src && JSON.stringify(cur.filters) === JSON.stringify(filt) && sl.length === (cur.slides || []).length && now.slice(0, 10) === String(cur.last).slice(0, 10);
     if (same) return;
-    reg[per.fp] = { ...e, last: now, n: per.n, contracts: per.contracts, filters: filt, scope: dataScopeAll ? 'tous' : 'observatoire', src, slides: sl };
+    reg[per.fp] = { ...e, last: now, n: per.n, contracts: per.contracts, filters: filt, scope: scopeAllOf(f) ? 'tous' : 'observatoire', src, slides: sl };
     const keys = Object.keys(reg); if (keys.length > 100) keys.sort((a, b) => String(reg[a].last).localeCompare(String(reg[b].last))).slice(0, keys.length - 100).forEach(k => delete reg[k]);
     panelDirty = true;
   }
@@ -7987,8 +7990,13 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   let dataOthersPending=false;
   let dataScopeAll=(()=>{try{return localStorage.getItem(DATA_SCOPE_ALL_KEY)==='1';}catch{return false;}})();
   function dataSetScopeAll(v){ dataScopeAll=!!v; try{ if(dataScopeAll) localStorage.setItem(DATA_SCOPE_ALL_KEY,'1'); else localStorage.removeItem(DATA_SCOPE_ALL_KEY); }catch{} }
-  function dataApplyLaunchScope(ops){
-    if(dataScopeAll)return ops||[];
+  // V29.39 : la case « Limiter au périmètre Observatoire » est propre à chaque slide (dataFilter.scopeAll) ;
+  // une slide jamais réglée suit l'ancien réglage commun de ce poste (compatibilité).
+  function scopeAllOf(f){return f&&typeof f.scopeAll==='boolean'?f.scopeAll:dataScopeAll;}
+  function curScopeAll(){const m=state[tabType(activeTab)];return m&&!isBlankTab(activeTab)?scopeAllOf(dataSlideFilter(m)):dataScopeAll;}
+  function anyScopeAll(){if(dataScopeAll)return true;return (state.presentation.order||[]).some(id=>{if(isBlankTab(id))return false;const m=id===activeTab?state[tabType(id)]:state.presentation.instanceData?.[id];return m?.dataFilter?.scopeAll===true;});}
+  function dataApplyLaunchScope(ops,all=dataScopeAll){
+    if(all)return ops||[];
     if(!dataLaunchScope||!dataLaunchScope._codeSet||!dataLaunchScope._codeSet.size)return ops||[];
     return (ops||[]).filter(o=>o?._rc===false?!!o._launch:dataLaunchScope._codeSet.has(dataNorm(o?.code)));
   }
@@ -8029,10 +8037,10 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       const have=new Set(dataRuntime.operations.map(dataOpKey)); others=others.filter(o=>!have.has(dataOpKey(o)));
       dataRuntime.operations=[...dataRuntime.operations,...others]; dataRuntime.othersLoaded=true; dataRuntime.otherCount=others.length;
       dataPopulateFilters(); dataSyncViews(); try{ dataUpdateBadge(); dataRenderSlideFilterToolbar(); renderControls(); renderSlide(); }catch(err){ console.error(err); }
-      const n=dataRuntime.filtered?.length||0; toast(`Sans périmètre : ${n} opération${n>1?'s':''} (tous les contrats disponibles).`); };
+      const sm=state[tabType(activeTab)], n=sm?dataPerimeter(sm).n:(dataRuntime.filtered?.length||0); toast(`Sans périmètre : ${n} opération${n>1?'s':''} (tous les contrats disponibles).`); };
     window.addEventListener('message',onMsg);
     try{ opener.postMessage({type:'obslide-need-others',token},location.origin); }catch{ dataOthersPending=false; return false; }
-    setTimeout(()=>{ if(dataOthersPending){ dataOthersPending=false; window.removeEventListener('message',onMsg); toast('L’Observatoire n’a pas répondu (onglet fermé ?) : périmètre conservé.'); dataSetScopeAll(false); try{ dataSyncViews(); dataUpdateBadge(); dataRenderSlideFilterToolbar(); renderSlide(); }catch{} } },60000);
+    setTimeout(()=>{ if(dataOthersPending){ dataOthersPending=false; window.removeEventListener('message',onMsg); toast('L’Observatoire n’a pas répondu (onglet fermé ?) : périmètre conservé.'); dataSetScopeAll(false); { const sm=state[tabType(activeTab)]; if(sm?.dataFilter) sm.dataFilter.scopeAll=false; } try{ dataSyncViews(); dataUpdateBadge(); dataRenderSlideFilterToolbar(); renderSlide(); }catch{} } },60000);
     return true; }
   function dataAdoptObservatoireData(d){
     const problems=[];
@@ -8077,11 +8085,11 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     dataFeedback(problems.length?`${msg} Problème : ${problems.join(' ; ')}.`:msg,!!problems.length);
     toast(problems.length?`Données de l’Observatoire reçues avec un problème : ${problems.join(' ; ')}.`:`Données de l’Observatoire reçues : ${n} opération${n>1?'s':''}${ev?`, ${ev} dossiers d’exigences`:''}.`);
     try{dataUpdateBadge();dataRenderSlideFilterToolbar();renderControls();renderSlide();}catch(err){console.error(err);}
-    if(dataScopeAll&&dataRuntime.otherReceived&&!dataRuntime.othersLoaded) dataRequestObservatoireOthers();
+    if(anyScopeAll()&&dataRuntime.otherReceived&&!dataRuntime.othersLoaded) dataRequestObservatoireOthers();
   }
   // Accès pour les slides Exigences (requirements-slides.js).
   window.OBSLIDE_LAUNCH_SCOPE={
-    active:()=>!dataScopeAll&&!!(dataLaunchScope&&dataLaunchScope._codeSet&&dataLaunchScope._codeSet.size),
+    active:()=>!curScopeAll()&&!!(dataLaunchScope&&dataLaunchScope._codeSet&&dataLaunchScope._codeSet.size),
     has:code=>!!dataLaunchScope?._codeSet?.has(dataNorm(code)),
     summary:()=>dataLaunchScope?(dataLaunchScope.summary||`${dataLaunchScope.operationCodes.length} opérations transmises`):'',
     count:()=>dataLaunchScope?.operationCodes?.length||0,
@@ -8431,12 +8439,12 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   document.addEventListener('click',e=>{if(e.target.closest?.('[data-fill-open]')){e.preventDefault();fillUi={page:0,q:''};dataOpenFill();}});
   // V29.28.3 : opérations de la base de l'Observatoire non reçues par Obslide (comparaison au décompte transmis avec les données)
   function dataSourceGap(){const st=dataRuntime.mode==='observatoire'?dataRuntime.sourceStats:null;if(!st||!(st.operations>0))return null;
-    const all=dataScopeAll&&dataRuntime.othersLoaded, expected=all?st.operations:Number(st.inScope)||0, received=all?dataRuntime.operations.length:dataApplyLaunchScope(dataRuntime.operations).length;
+    const all=curScopeAll()&&dataRuntime.othersLoaded, expected=all?st.operations:Number(st.inScope)||0, received=all?dataRuntime.operations.length:dataApplyLaunchScope(dataRuntime.operations,false).length;
     return {expected,received,missing:Math.max(0,expected-received),all,base:st.operations,rows:st.rows};}
   // V29.27 : bandeau explicite sous les filtres — ce que la slide prend en compte et ce qu'elle laisse de côté
   function dataSlideScopeStrip(type,model,per,cov){const isF=focused.supported(type),noNum=per.byStatus.reduce((s,x)=>s+x[2],0),noCode=per.byStatus.reduce((s,x)=>s+(x[3]||0),0),manual=per.ops.filter(o=>o._manual).length,fill=dataFillDef(type,model);
     const unit=isF?`Unité comptée : <b>lignes source</b> (${frSmart(per.rows)} lignes — ${frSmart(per.contracts)} contrats et ${frSmart(per.rows-per.contracts)} lignes bâtiment — des ${frSmart(per.n)} opérations)`:`Unité comptée : <b>opérations</b>`;
-    const excl=[];if(!dataScopeAll&&dataLaunchScope?._codeSet?.size){const out=dataRuntime.operations.length-dataApplyLaunchScope(dataRuntime.operations).length;if(out>0)excl.push(`${frSmart(out)} opération${out>1?'s':''} hors périmètre Observatoire (case « Limiter au périmètre Observatoire »)`);}
+    const excl=[];if(!scopeAllOf(dataSlideFilter(model))&&dataLaunchScope?._codeSet?.size){const out=dataRuntime.operations.length-dataApplyLaunchScope(dataRuntime.operations,false).length;if(out>0)excl.push(`${frSmart(out)} opération${out>1?'s':''} hors périmètre Observatoire (case « Limiter au périmètre Observatoire »)`);}
     const gap=dataSourceGap();if(gap?.missing)excl.unshift(`${frSmart(gap.missing)} opération${gap.missing>1?'s':''} de l’Observatoire non reçue${gap.missing>1?'s':''} (${frSmart(gap.received)} reçues sur ${frSmart(gap.expected)}${gap.all?' dans toute sa base':' dans son périmètre'})`);
     const fOut=dataApplyLaunchScope(dataRuntime.operations).length-per.n;if(fOut>0)excl.push(`${frSmart(fOut)} écartée${fOut>1?'s':''} par les filtres de la slide`);
     if(cov.missing>0)excl.push(cov.detail.replace(/ \d[\d\s\u202f]* sur [\d\s\u202f]+ représentées\.$/,''));
@@ -8452,7 +8460,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const groups=[...byKey.values()],letters=new Map(groups.map((g,i)=>[g[0].filterKey,String.fromCharCode(65+i%26)]));rows.forEach(r=>r.group=letters.get(r.filterKey));
     const mismatch=groups.filter(g=>new Set(g.map(r=>r.fp)).size>1);
     const launch=dataLaunchScope?._codeSet,present=new Set(dataRuntime.operations.map(o=>dataNorm(o.code))),absent=launch?[...launch].filter(c=>c&&!present.has(c)).length:0;
-    return {rows,groups:groups.length,mismatch,load:dataLastLoadStats,total:dataRuntime.operations.length,inScope:dataApplyLaunchScope(dataRuntime.operations).length,launchSize:launch?.size||0,launchAbsent:absent,scopeAll:!!dataScopeAll};}
+    return {rows,groups:groups.length,mismatch,load:dataLastLoadStats,total:dataRuntime.operations.length,inScope:dataApplyLaunchScope(dataRuntime.operations).length,launchSize:launch?.size||0,launchAbsent:absent,scopeAll:!!curScopeAll()};}
   function dataFilterSummary(f){const parts=DATA_SLIDE_FILTER_DEFS.map(d=>Array.isArray(f?.[d.key])?`${d.label} : ${f[d.key].length>3?f[d.key].length+' valeurs':f[d.key].join(', ')||'aucune'}`:null).filter(Boolean);return parts.length?parts.join(' · '):'Aucun filtre';}
   function dataOpenPerimeterPanel(){const a=dataPerimeterAudit();let m=document.getElementById('perimeterModal');if(!m){m=document.createElement('div');m.id='perimeterModal';m.className='perim-modal';m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');m.setAttribute('aria-label','Contrôle du périmètre');document.body.appendChild(m);m.addEventListener('click',e=>{if(e.target===m||e.target.closest('[data-perim-close]'))m.hidden=true;const go=e.target.closest('[data-perim-tab]');if(go){m.hidden=true;activateTab(go.dataset.perimTab);}});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!m.hidden)m.hidden=true;});}
     const L=a.load,conf=L?L.conflicts.filter(([,n])=>n>0):[],names={referential:'référentiel',rawStatus:'statut',year:'année'};
