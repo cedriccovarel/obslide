@@ -495,6 +495,7 @@ const MAP_GEOJSON_URLS = [
       instances: {},
       instanceData: {},
       tabNames: {},
+      speakerNotes: {},
       globalTextScale: 1,
       textScaleByTab: {}
     }
@@ -688,6 +689,7 @@ const MAP_GEOJSON_URLS = [
   if (!state.presentation.instances || typeof state.presentation.instances !== 'object') state.presentation.instances = {};
   if (!state.presentation.instanceData || typeof state.presentation.instanceData !== 'object') state.presentation.instanceData = {};
   if (!state.presentation.tabNames || typeof state.presentation.tabNames !== 'object') state.presentation.tabNames = {};
+  state.presentation.speakerNotes = normalizeSpeakerNotes(state.presentation.speakerNotes);
   if (!Number.isFinite(Number(state.presentation.globalTextScale))) state.presentation.globalTextScale = 1;
   state.presentation.globalTextScale = Math.max(.7, Math.min(1.6, Number(state.presentation.globalTextScale) || 1));
   if (!state.presentation.textScaleByTab || typeof state.presentation.textScaleByTab !== 'object') state.presentation.textScaleByTab = {};
@@ -796,6 +798,7 @@ const MAP_GEOJSON_URLS = [
   const socialZoneRuntime = { index:null, loadPromise:null, resolveCache:new Map(), byTab:{}, requestToken:0, detail:{ department:'', insee:'', commune:'' } };
 
   const controls = document.getElementById('controls');
+  const speakerNotesInput = document.getElementById('speakerNotes');
   const slide = document.getElementById('slide');
   const tabsNav = document.getElementById('tabsNav');
   let tabs = [];
@@ -844,6 +847,11 @@ const MAP_GEOJSON_URLS = [
   const dataExplorer = document.getElementById('dataExplorer');
 
   function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
+
+  function normalizeSpeakerNotes(notes) {
+    if (!notes || typeof notes !== 'object' || Array.isArray(notes)) return {};
+    return Object.fromEntries(Object.entries(notes).filter(([, text]) => typeof text === 'string'));
+  }
 
   function isBlankTab(tabId) { return String(tabId || '').startsWith('blank-'); }
   function tabType(tabId) {
@@ -1041,6 +1049,7 @@ const MAP_GEOJSON_URLS = [
     if (state.presentation.instances?.[tabId]) delete state.presentation.instances[tabId];
     if (state.presentation.instanceData?.[tabId]) delete state.presentation.instanceData[tabId];
     if (state.presentation.tabNames?.[tabId]) delete state.presentation.tabNames[tabId];
+    delete state.presentation.speakerNotes[tabId];
     if (state.presentation.textScaleByTab?.[tabId]) delete state.presentation.textScaleByTab[tabId];
     if (state.presentation.hiddenInsets?.[tabId]) delete state.presentation.hiddenInsets[tabId];
     if (wasActive) activeTab = order[Math.min(idx, order.length - 1)];
@@ -1072,6 +1081,8 @@ const MAP_GEOJSON_URLS = [
     }
     if (isBlankTab(newId)) state.presentation.blanks[newId].name = `${tabLabel(tabId)} (copie)`;
     else { state.presentation.tabNames ||= {}; state.presentation.tabNames[newId] = `${tabLabel(tabId)} (copie)`; }
+    const speakerNotes = state.presentation.speakerNotes[tabId];
+    if (speakerNotes) state.presentation.speakerNotes[newId] = speakerNotes;
     if (state.presentation.textScaleByTab?.[tabId] != null) state.presentation.textScaleByTab[newId] = clone(state.presentation.textScaleByTab[tabId]);
     if (state.presentation.hiddenInsets?.[tabId]) state.presentation.hiddenInsets[newId] = [...state.presentation.hiddenInsets[tabId]];
     order.splice(idx + 1, 0, newId);
@@ -1417,6 +1428,7 @@ const MAP_GEOJSON_URLS = [
       if (!state.presentation.instances || typeof state.presentation.instances !== 'object') state.presentation.instances = {};
       if (!state.presentation.instanceData || typeof state.presentation.instanceData !== 'object') state.presentation.instanceData = {};
       if (!state.presentation.tabNames || typeof state.presentation.tabNames !== 'object') state.presentation.tabNames = {};
+      state.presentation.speakerNotes = normalizeSpeakerNotes(state.presentation.speakerNotes);
   if (!Number.isFinite(Number(state.presentation.globalTextScale))) state.presentation.globalTextScale = 1;
   state.presentation.globalTextScale = Math.max(.7, Math.min(1.6, Number(state.presentation.globalTextScale) || 1));
   if (!state.presentation.textScaleByTab || typeof state.presentation.textScaleByTab !== 'object') state.presentation.textScaleByTab = {};
@@ -2995,6 +3007,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   }
 
   function renderControls() {
+    const speakerNotes = state.presentation.speakerNotes[activeTab] || '';
+    if (speakerNotesInput && speakerNotesInput.value !== speakerNotes) speakerNotesInput.value = speakerNotes;
     if (isBlankTab(activeTab)) {
       const model = blankModel(activeTab);
       const fontOptions = ['Arial','Helvetica','Georgia','Times New Roman','Verdana','Trebuchet MS','Courier New'];
@@ -5729,6 +5743,13 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     });
   }
 
+  speakerNotesInput?.addEventListener('input', () => {
+    const { value } = speakerNotesInput;
+    if (value) state.presentation.speakerNotes[activeTab] = value;
+    else delete state.presentation.speakerNotes[activeTab];
+    saveState();
+  });
+
   controls.addEventListener('input', e => {
     const t = e.target;
     if (t.dataset.tabName !== undefined) {
@@ -7991,10 +8012,12 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       const onlyActive=exportGoogleSlidesMode?.value==='active'&&!isChartTable(activeTab);
       ctScopeOverride=onlyActive?[activeTab]:null; ctRefresh(); if(!onlyActive)renderTabsNav();
       const selected=onlyActive?[activeTab,'chartTable']:[...(state.presentation.order||[])];
+      const speakerNotes={...state.presentation.speakerNotes};
       try{
         if(!window.OBSGoogleSlidesExporter)throw new Error('Module Google Slides absent. Recharge la page.');
         saveTabData(activeTab);
         exportGoogleSlidesBtn.disabled=true;
+        if(speakerNotesInput)speakerNotesInput.disabled=true;
         exportGoogleSlidesBtn.textContent='Préparation…';
         const fileName='Obslide_Google_Slides_'+new Date().toISOString().slice(0,10)+'.pptx';
         await window.OBSGoogleSlidesExporter.exportPptx(selected,{
@@ -8002,6 +8025,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
           title:'Observatoire du bâtiment durable — Prestaterre',
           root:slide,
           logoData:GLOBAL_SLIDE_LOGO_DATA_URL,
+          getSpeakerNotes:tabId=>speakerNotes[tabId],
           renderPage:async tabId=>{
             activeTab=tabId;
             loadTabData(activeTab);
@@ -8023,6 +8047,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
         renderSlide();renderControls();renderTabsNav();
         requestAnimationFrame(()=>{window.scrollTo(previousScroll.x,previousScroll.y);if(slideViewport){slideViewport.scrollTop=previousScroll.previewTop;slideViewport.scrollLeft=previousScroll.previewLeft;}const p=document.querySelector('.control-panel');if(p)p.scrollTop=previousScroll.control;});
         exportGoogleSlidesBtn.disabled=false;
+        if(speakerNotesInput)speakerNotesInput.disabled=false;
         exportGoogleSlidesBtn.textContent=previousLabel;
       }
     });

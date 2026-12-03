@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#06402B" />
-  <title>OBSLIDE V29.36.0 · Générateur de slides</title>
+  <title>OBSLIDE V29.46.0 · Générateur de slides</title>
   <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon.png" />
   <link rel="apple-touch-icon" href="assets/favicon.png" />
   <link rel="stylesheet" href="style.css?v=29.43.0" />
@@ -100,6 +100,11 @@
       <div class="control-panel-title">
         <span>PARAMÈTRES</span>
         <span id="saveStatus">Enregistré automatiquement</span>
+      </div>
+      <div class="control-section">
+        <h3><label for="speakerNotes">Commentaire du présentateur</label></h3>
+        <p id="speakerNotesHelp" class="help">Ce texte est ajouté aux notes de cette slide à l’export Google Slides.</p>
+        <div class="field"><textarea id="speakerNotes" rows="3" aria-describedby="speakerNotesHelp"></textarea></div>
       </div>
       <div id="controls"></div>
     </aside>
@@ -209,12 +214,12 @@
   <script src="assets/pptxgen.bundle.js?v=29.7.29"></script>
   <script>/* V29.28.3 : core-js (pptxgen) remplace String.prototype.trim par une version lente ; la version native est rétablie */ if(window.__obsNativeTrim&&String.prototype.trim!==window.__obsNativeTrim)String.prototype.trim=window.__obsNativeTrim;</script>
   <script src="obslide-pptx.js?v=1.1.0"></script>
-  <script src="google-slides-export.js?v=29.8.0"></script>
+  <script src="google-slides-export.js?v=29.46.0"></script>
   <script src="analytics-slides.js?v=29.45.0"></script>
   <script src="market-trends.js?v=29.36.0"></script>
   <script src="bilan-slides.js?v=29.45.0"></script>
   <script src="bilan-editor.js?v=29.22.0"></script>
   <script src="focused-slides.js?v=29.41.0"></script>
-  <script src="app.js?v=29.45.0"></script>
+  <script src="app.js?v=29.46.0"></script>
 </body>
 </html>

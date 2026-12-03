@@ -363,6 +363,8 @@
       const slide=pptx.addSlide('OBSLIDE');
       slide.background={color:'FFFFFF'};
       await addHtmlSlide(slide,options.root||page.root,{logoData:options.logoData});
+      const notes=options.getSpeakerNotes?.(page);
+      if(notes)slide.addNotes(notes);
       if(options.onProgress)options.onProgress(i+1,pages.length);
     }
     await pptx.writeFile({fileName:options.filename||'Obslide_Google_Slides_editable.pptx'});
@@ -384,7 +386,11 @@
       const root=options.root||page.root;
       const r=root.getBoundingClientRect();
       if(r.width<5||r.height<5)throw Error('Slide non visible. Vérifie le mode présentation et réessaie.');
-      await engine.addSlideFromElement(pptx,root,{imageOverrides:VECTOR_LOGOS,ignoreSelector:'.cover-logo-placeholder,[data-cover-placeholder]'});
+      await engine.addSlideFromElement(pptx,root,{
+        imageOverrides:VECTOR_LOGOS,
+        ignoreSelector:'.cover-logo-placeholder,[data-cover-placeholder]',
+        notes:options.getSpeakerNotes?.(page)
+      });
       if(options.onProgress)options.onProgress(i+1,pages.length);
     }
     await engine.save(pptx,options.filename||'Obslide_Google_Slides_editable.pptx');
