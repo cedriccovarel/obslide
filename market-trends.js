@@ -38,13 +38,11 @@ TYPES.forEach(t=>{A.TYPES.push(t);A.defaults[t.type]=defaults[t.type];});
 /* ---------------- normalisation et familles ---------------- */
 const norm=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[’']/g,"'").replace(/\s+/g,' ').trim();
 const FAMILY_RULES=[
-  ['Sans mention',/^sans mention$|performance environnementale bee standard/],
-  ['BEE+ option TFPB / Option TFPB',/tfpb/],
-  ['BEE+',/^bee\+/],
+  // V29.52 : « Sans mention » renommée BEE ; BEE+ et l'option TFPB réunies ; BBC Effinergie Rénovation, Rénovation 2024 et label Effinergie Rénovation réunis
+  ['BEE',/^sans mention$|performance environnementale bee standard/],
+  ['BEE+',/tfpb|^bee\+/],
   ['BBCA',/bbca/],
-  ['BBC Effinergie Rénovation 2024 – Première étape',/renovation 2024 - premiere/],
-  ['BBC Effinergie Rénovation',/bbc effinergie renovation/],
-  ['Effinergie Rénovation',/^label effinergie renovation/],
+  ['Effinergie Rénovation',/renovation 2024 - premiere|bbc effinergie renovation|^label effinergie renovation/],
   ['Labels Effinergie neuf',/effinergie/],
   ['BPEC',/\(bpec\)/],['BPE',/\(bpe\)/],['E+C-',/e\+c-/],['Biosourcé',/biosourc/],
   ['Qualité de l’air',/qualite de l'air/],['Acoustique renforcée',/acoustique/],['Évaluation des charges',/evaluation des charges/],
@@ -53,14 +51,15 @@ const FAMILY_RULES=[
 ];
 const FAMILIES=FAMILY_RULES.map(r=>r[0]);
 const PERF_RULES=[['RT 2012',/rt ?2012/],['RE 2020 réglementaire',/reglementaire/],['RE 2020 — seuils anticipés 2028 / 2031',/2028|2031/],['RE 2020',/re ?2020|ic (construction|energie)|^cep|^bbio/],['Rénovation (gains, étiquettes, niveaux)',/renovation|gain|etiquette|niveau (150|80)|isolation|ges/],['Autres performances',/./]];
-const FAM_COLORS={'BEE+':'#06402B','BEE+ option TFPB / Option TFPB':'#5fae84','BBCA':'#3b6ea8','BBC Effinergie Rénovation':'#b8901c','BBC Effinergie Rénovation 2024 – Première étape':'#dcc067','Effinergie Rénovation':'#8f7f45','Labels Effinergie neuf':'#7d6aa8','BPEC':'#2a8f84','BPE':'#89c2b9','E+C-':'#6b7b74','Biosourcé':'#7f9136','Qualité de l’air':'#4f8fb8','Acoustique renforcée':'#9a6f95','Évaluation des charges':'#ad8566','Habitat Qualité':'#94a3a0','Taxinomie européenne':'#3d5a80','Performance environnementale (étoiles)':'#b4c0bb','Sans mention':'#8e9995','Autres mentions':'#c2cac7',
+const FAM_COLORS={'BEE+':'#06402B','BEE':'#9aa5a1','BBCA':'#3b6ea8','BBC Effinergie Rénovation':'#b8901c','BBC Effinergie Rénovation 2024 – Première étape':'#dcc067','Effinergie Rénovation':'#b8901c','Labels Effinergie neuf':'#7d6aa8','BPEC':'#2a8f84','BPE':'#89c2b9','E+C-':'#6b7b74','Biosourcé':'#7f9136','Qualité de l’air':'#4f8fb8','Acoustique renforcée':'#9a6f95','Évaluation des charges':'#ad8566','Habitat Qualité':'#94a3a0','Taxinomie européenne':'#3d5a80','Performance environnementale (étoiles)':'#b4c0bb','Sans mention':'#8e9995','Autres mentions':'#c2cac7',
   'RT 2012':'#9aa5a1','RE 2020 réglementaire':'#b9dcc6','RE 2020':'#5fae84','RE 2020 — seuils anticipés 2028 / 2031':'#06402B','Rénovation (gains, étiquettes, niveaux)':'#b8901c','Autres performances':'#c2cac7'};
 const EXTRA=['#06402B','#3b6ea8','#b8901c','#2a8f84','#7d6aa8','#7f9136','#4f8fb8','#9a6f95','#ad8566','#3d5a80','#5fae84','#6b7b74'];
 const RULES_KEY='obslide.mentionFamilies.v1';
 let overrides={}; try{overrides=JSON.parse(localStorage.getItem(RULES_KEY)||'{}')||{};}catch{overrides={};}
 const saveOverrides=()=>{rulesVersion++;try{localStorage.setItem(RULES_KEY,JSON.stringify(overrides));}catch{}};
 let rulesVersion=0; const FAM_MEMO=new Map(), MENTION_MEMO=new Map(), PERF_MEMO=new Map();
-function family(label){ if(overrides[label]) return overrides[label]; let f=FAM_MEMO.get(label); if(f===undefined){ const n=norm(label); f=(FAMILY_RULES.find(r=>r[1].test(n))||FAMILY_RULES[FAMILY_RULES.length-1])[0]; FAM_MEMO.set(label,f); } return f; }
+const FAM_ALIAS={'Sans mention':'BEE','BEE+ option TFPB / Option TFPB':'BEE+','BBC Effinergie Rénovation':'Effinergie Rénovation','BBC Effinergie Rénovation 2024 – Première étape':'Effinergie Rénovation'};
+function family(label){ if(overrides[label]) return FAM_ALIAS[overrides[label]]||overrides[label]; let f=FAM_MEMO.get(label); if(f===undefined){ const n=norm(label); f=(FAMILY_RULES.find(r=>r[1].test(n))||FAMILY_RULES[FAMILY_RULES.length-1])[0]; FAM_MEMO.set(label,f); } return f; }
 function perfFamily(label){ let f=PERF_MEMO.get(label); if(f===undefined){ const n=norm(label); f=(PERF_RULES.find(r=>r[1].test(n))||PERF_RULES[PERF_RULES.length-1])[0]; PERF_MEMO.set(label,f); } return f; }
 // Mention précise = intitulé sans version ni dérogation ; la version reste l'intitulé d'origine.
 function mentionOf(label){
@@ -205,7 +204,7 @@ function foot(model,C,extra=[],axisText=''){
     ...Object.entries(model.dataFilter||{}).filter(([,v])=>Array.isArray(v)).map(([k,v])=>({years:'Année',referentials:'Référentiel',mentions:'Mentions',moas:'Maître d’ouvrage',statuses:'Évaluation'}[k]||k)+' : '+(v.length>3?v.slice(0,3).join(', ')+'…':v.join(', ')||'aucun')),
     Array.isArray(model.moaFamilies)?'MOA : '+model.moaFamilies.join(', '):'',model.region?'Région : '+model.region:'',model.client?'Client : '+model.client:''].filter(Boolean).join(' · ');
   const axis=axisText||(model.axis==='certified'?'année de certification (décision CD, sinon ancienne date de décision)':'année de création de l’affaire');
-  const den=model.measure==='share'&&model.unit!=='occurrences'?`Dénominateur : ${UNIT[model.unit]} du panel dont ${model.source==='performance'?'la performance':'la mention'} est renseignée${model.source==='performance'?'':' (« Sans mention » compris)'}`:`Valeurs en nombre de ${UNIT[model.unit]}`;
+  const den=model.measure==='share'&&model.unit!=='occurrences'?`Dénominateur : ${UNIT[model.unit]} du panel dont ${model.source==='performance'?'la performance':'la mention'} est renseignée${model.source==='performance'?'':' (« Sans mention », famille BEE, compris)'}`:`Valeurs en nombre de ${UNIT[model.unit]}`;
   const warn=[...extra];
   const low=ys.filter(y=>C.panel[y]&&C.panel[y].cov<.75); if(low.length) warn.push('Couverture partielle : '+low.map(y=>`${y} (${fmtP(C.panel[y].cov)})`).join(', '));
   if(C.inc&&ys.includes(C.inc)) warn.push(`${C.inc} incomplète (dernière date observée : ${dateFr(C.cut)})`);
@@ -229,7 +228,7 @@ function lineSvg(years,series,model,C,colors,{W=1490,H=470,endLabels=true,compac
   let out=`<svg class="mt-svg" viewBox="0 0 ${W} ${H}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" aria-label="Évolution annuelle">`;
   out+=ticks.map(t=>`<line x1="${L}" x2="${W-R}" y1="${yy(t)}" y2="${yy(t)}" stroke="#e3ebe7"/><text x="${L-8}" y="${yy(t)+5}" text-anchor="end" font-size="${fs-2}" fill="#5b6b65">${pctAxis?Math.round(t*100)+' %':fmtN(t)}</text>`).join('');
   out+=years.map((y,i)=>`<text x="${x(i)}" y="${H-(big?12:compact?8:14)}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="${y===C.inc?'#8a9a95':'#0b5d43'}">${y}${y===C.inc&&!compact?'*':''}</text>`).join('');
-  const ends=[];
+  const ends=[], labs=[];
   series.forEach(s=>{ const c=colors[s.key]; let seg=[], prev=null;
     years.forEach((y,i)=>{ const v=val(s,y,model,C);
       if(v==null){ prev=null; return; } // année non renseignée : pas de liaison artificielle
@@ -237,8 +236,11 @@ function lineSvg(years,series,model,C,colors,{W=1490,H=470,endLabels=true,compac
       prev={i,v}; });
     out+=seg.join('');
     years.forEach((y,i)=>{ const v=val(s,y,model,C); if(v==null) return; out+=`<circle cx="${x(i)}" cy="${yy(v)}" r="${big?5:compact?3:4.5}" fill="#fff" stroke="${c}" stroke-width="2.2"/>`;
-      if(model.showValues&&!compact) out+=`<text x="${x(i)}" y="${yy(v)-11}" text-anchor="middle" font-size="13" font-weight="700" fill="${c}">${fmtV(v,model)}</text>`; });
+      if(model.showValues&&(!compact||big)) labs.push({i,y:yy(v)-11,c,t:fmtV(v,model)}); });
     const li=years.map((y,i)=>[i,val(s,y,model,C)]).filter(p=>p[1]!=null).pop(); if(li) ends.push({s,c,y:yy(li[1]),x:x(li[0]),v:li[1]}); });
+  // valeurs : étiquettes d'une même année écartées d'au moins une hauteur de texte
+  const gapL=big?15:14; [...new Set(labs.map(l=>l.i))].forEach(i=>{ const L=labs.filter(l=>l.i===i).sort((a,b)=>a.y-b.y); for(let k=1;k<L.length;k++) if(L[k].y-L[k-1].y<gapL) L[k].y=L[k-1].y+gapL; });
+  out+=labs.map(l=>`<text x="${x(l.i)}" y="${l.y}" text-anchor="middle" font-size="${big?14:13}" font-weight="700" fill="${l.c}" paint-order="stroke" stroke="#fff" stroke-width="3">${l.t}</text>`).join('');
   if(endLabels){ ends.sort((a,b)=>a.y-b.y); for(let i=1;i<ends.length;i++) if(ends[i].y-ends[i-1].y<20) ends[i].y=ends[i-1].y+20;
     ends.forEach(e=>{ out+=`<text x="${W-R+14}" y="${e.y+5}" font-size="15" font-weight="800" fill="${e.c}">${esc0(trunc(e.s.name,20))} ${fmtV(e.v,model)}</text>`; }); }
   return out+'</svg>';
