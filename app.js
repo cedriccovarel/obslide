@@ -3726,7 +3726,13 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   }
 
   // V29.25 : au-delà de 7 catégories, les plus petites sont regroupées en « Autres » (la légende tient dans la carte)
-  function stakeholderItems(){ const all=sortedPositiveItems(state.stakeholderSplit.items); if(all.length<=7) return all; const rest=all.slice(6); return [...all.slice(0,6),{name:`Autres (${rest.length} catégories)`,value:rest.reduce((a,x)=>a+x.value,0)}]; }
+  // V29.47 — une catégorie « Autre(s) » de la source est fusionnée avec le regroupement des petites catégories : une seule ligne « Autres ».
+  function stakeholderItems(){ const all0=sortedPositiveItems(state.stakeholderSplit.items); const isOther=x=>/^autres?$/i.test(String(x.name||'').trim());
+    const other=all0.filter(isOther), all=all0.filter(x=>!isOther(x)), ov=other.reduce((a,x)=>a+x.value,0);
+    const keep=all.length+(other.length?1:0)<=7?all:all.slice(0,6), rest=all.slice(keep.length);
+    if(!rest.length&&!other.length) return keep;
+    const n=rest.length+(other.length?1:0), value=ov+rest.reduce((a,x)=>a+x.value,0);
+    return [...keep,{name:rest.length?`Autres (${n} catégories)`:'Autres',value}]; }
   function renderStakeholderSplitSlide() {
     const items = stakeholderItems();
     const total = items.reduce((s,item)=>s+item.value,0);
