@@ -7,7 +7,7 @@
   <title>OBSLIDE V29.49.0 · Générateur de slides</title>
   <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon.png" />
   <link rel="apple-touch-icon" href="assets/favicon.png" />
-  <link rel="stylesheet" href="style.css?v=29.43.0" />
+  <link rel="stylesheet" href="style.css?v=29.50.0" />
   <link rel="stylesheet" href="nexity-map.css?v=29.7.18" />
 </head>
 <body class="auth-locked">
@@ -101,12 +101,20 @@
         <span>PARAMÈTRES</span>
         <span id="saveStatus">Enregistré automatiquement</span>
       </div>
-      <div class="control-section">
+      <div class="panel-mode" role="group" aria-label="Contenu du panneau">
+        <button type="button" class="panel-mode-btn active" data-panel-mode="params" aria-pressed="true">Paramètres</button>
+        <button type="button" class="panel-mode-btn" data-panel-mode="overview" aria-pressed="false">Aperçu des slides</button>
+      </div>
+      <div id="slideOverview" class="slide-overview" hidden>
+        <p class="help">Clic : ouvrir la slide. Maintenir le clic puis glisser : changer l’ordre.</p>
+        <ol class="ov-list" data-ov-list></ol>
+      </div>
+      <div class="control-section" data-params-only>
         <h3><label for="speakerNotes">Commentaire du présentateur</label></h3>
         <p id="speakerNotesHelp" class="help">Ce texte est ajouté aux notes de cette slide à l’export Google Slides.</p>
         <div class="field"><textarea id="speakerNotes" rows="3" aria-describedby="speakerNotesHelp"></textarea></div>
       </div>
-      <div id="controls"></div>
+      <div id="controls" data-params-only></div>
     </aside>
 
     <section class="preview-area">
@@ -220,6 +228,6 @@
   <script src="bilan-slides.js?v=29.45.0"></script>
   <script src="bilan-editor.js?v=29.22.0"></script>
   <script src="focused-slides.js?v=29.41.0"></script>
-  <script src="app.js?v=29.49.0"></script>
+  <script src="app.js?v=29.50.0"></script>
 </body>
 </html>

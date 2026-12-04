@@ -1024,6 +1024,7 @@ const MAP_GEOJSON_URLS = [
     refreshTabsArray();
     bindTabInteractions();
     if (addSlideSelect) renderAddSlideMenu();
+    if (typeof panelMode !== 'undefined' && panelMode === 'overview' && !ovBuilding) { const shown = [...document.querySelectorAll('.ov-item')].map(li => li.dataset.ovTab).join('|'); if (shown !== order.join('|')) setTimeout(renderSlideOverview, 0); }
   }
   function activateTab(tabId, options = {}) {
     if (!(state.presentation.order || []).includes(tabId)) return;
@@ -1035,6 +1036,7 @@ const MAP_GEOJSON_URLS = [
     renderControls();
     renderSlide();
     if (shouldScroll) document.getElementById('slideViewport')?.scrollTo({top:0,left:0,behavior:'smooth'});
+    if (typeof panelMode !== 'undefined' && panelMode === 'overview' && !ovBuilding) ovSyncActive();
   }
   function removeTab(tabId) {
     if (isChartTable(tabId)) { toast('La Table des graphiques est obligatoire : elle reste en fin de présentation.'); return; }
@@ -1275,6 +1277,97 @@ const MAP_GEOJSON_URLS = [
     });
     tabsNav.querySelectorAll('.tab-close').forEach(btn => btn.addEventListener('click', event => { event.stopPropagation(); removeTab(btn.dataset.closeTab); }));
     tabsNav.querySelectorAll('.tab-dup').forEach(btn => btn.addEventListener('click', event => { event.stopPropagation(); duplicateTab(btn.dataset.dupTab); }));
+  }
+
+  // V29.50 : panneau latéral — bascule « Paramètres / Aperçu des slides ». Vignettes réelles de chaque slide ;
+  // clic : ouvrir la slide ; maintien du clic (≈ 0,25 s) puis glisser : changer l'ordre (Table des graphiques toujours en dernier).
+  var panelMode = 'params', ovBuilding = false; // var : lus par activateTab/renderTabsNav, éventuellement appelés plus tôt
+  function ovIsolateIds(node, k) { // les copies ne doivent pas capter les url(#id) de la slide affichée
+    const map = new Map();
+    node.querySelectorAll('[id]').forEach(el => { const n = `ov${k}-${el.id}`; map.set(el.id, n); el.id = n; });
+    if (!map.size) return;
+    node.querySelectorAll('*').forEach(el => { for (const a of [...el.attributes]) {
+      let v = a.value, ch = false;
+      if (v.includes('url(#')) { v = v.replace(/url\(#([^)]+)\)/g, (m, id) => map.has(id) ? (ch = true, `url(#${map.get(id)})`) : m); }
+      if ((a.name === 'href' || a.name === 'xlink:href') && v.startsWith('#') && map.has(v.slice(1))) { v = '#' + map.get(v.slice(1)); ch = true; }
+      if (ch) el.setAttribute(a.name, v);
+    } });
+  }
+  function ovSnapshot(k) {
+    const node = slide.cloneNode(true); node.removeAttribute('id');
+    const live = [...slide.querySelectorAll('canvas')], copies = [...node.querySelectorAll('canvas')];
+    live.forEach((c, i) => { try { const img = document.createElement('img'); img.src = c.toDataURL(); img.style.cssText = c.style.cssText; img.style.width = c.clientWidth + 'px'; img.style.height = c.clientHeight + 'px'; copies[i]?.replaceWith(img); } catch (e) {} });
+    ovIsolateIds(node, k);
+    return node;
+  }
+  function ovScale(list) { const th = list.querySelector('.ov-thumb'); const w = th ? th.clientWidth : 0; if (!w) return; list.querySelectorAll('.ov-thumb > .slide').forEach(n => { n.style.transform = `scale(${w / 1600})`; }); }
+  async function renderSlideOverview() {
+    const list = document.querySelector('[data-ov-list]'); if (!list || ovBuilding) return;
+    ovBuilding = true;
+    saveTabData(activeTab); renderTabsNav();
+    const original = activeTab, snaps = new Map(), live = () => state.presentation.order || [];
+    list.innerHTML = `<li class="ov-wait">Préparation des aperçus (${live().length} slides)…</li>`;
+    try {
+      for (let i = 0; i < live().length; i++) { // ordre relu à chaque tour : la Table des graphiques peut se paginer pendant le parcours
+        const id = live()[i]; activateTab(id, { scroll:false });
+        await waitForPaintFrames(1);
+        try { snaps.set(id, ovSnapshot(i)); } catch (e) { console.warn('Aperçu impossible', id, e); }
+      }
+    } finally { activateTab(original, { scroll:false }); ovBuilding = false; }
+    const order = [...live()];
+    list.innerHTML = order.map((id, i) => `<li class="ov-item${id === activeTab ? ' active' : ''}" data-ov-tab="${esc(id)}" tabindex="0" aria-label="Slide ${i + 1} : ${esc(tabLabel(id))}">
+      <span class="ov-num">${i + 1}</span><div class="ov-thumb"></div>
+      <span class="ov-label">${isChartTable(id) ? '<span class="ov-lock" title="Toujours en fin de présentation">🔒</span> ' : ''}${esc(tabLabel(id))}</span></li>`).join('');
+    list.querySelectorAll('.ov-item').forEach(li => { const n = snaps.get(li.dataset.ovTab); if (n) li.querySelector('.ov-thumb').appendChild(n); });
+    requestAnimationFrame(() => ovScale(list));
+  }
+  function ovSyncActive() { document.querySelectorAll('.ov-item').forEach(li => li.classList.toggle('active', li.dataset.ovTab === activeTab)); }
+  function ovRenumber(list) { list.querySelectorAll('.ov-item').forEach((li, i) => { li.querySelector('.ov-num').textContent = i + 1; }); }
+  function setPanelMode(mode) {
+    panelMode = mode === 'overview' ? 'overview' : 'params';
+    const panel = document.querySelector('.control-panel'); if (!panel) return;
+    panel.classList.toggle('is-overview', panelMode === 'overview');
+    document.getElementById('slideOverview').hidden = panelMode !== 'overview';
+    panel.querySelectorAll('[data-panel-mode]').forEach(b => { const on = b.dataset.panelMode === panelMode; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    if (panelMode === 'overview') renderSlideOverview();
+  }
+  function initSlideOverview() {
+    const panel = document.querySelector('.control-panel'), list = document.querySelector('[data-ov-list]'); if (!panel || !list) return;
+    panel.querySelectorAll('[data-panel-mode]').forEach(b => b.addEventListener('click', () => setPanelMode(b.dataset.panelMode)));
+    new ResizeObserver(() => ovScale(list)).observe(list);
+    let drag = null;
+    const endDrag = commit => {
+      if (!drag) return; const d = drag; drag = null; clearTimeout(d.timer);
+      if (!d.lifted) { if (commit) activateTab(d.li.dataset.ovTab); ovSyncActive(); return; }
+      d.li.classList.remove('lifting');
+      const order = [...list.querySelectorAll('.ov-item')].map(li => li.dataset.ovTab);
+      if (commit && order.join('|') !== d.before) {
+        state.presentation.order = order; saveState(); renderTabsNav();
+        const fixed = state.presentation.order; // la Table des graphiques est remise en dernier
+        fixed.forEach(id => { const li = list.querySelector(`.ov-item[data-ov-tab="${CSS.escape(id)}"]`); if (li) list.appendChild(li); });
+        toast('Ordre des slides mis à jour.');
+      } else if (!commit) { d.before.split('|').forEach(id => { const li = list.querySelector(`.ov-item[data-ov-tab="${CSS.escape(id)}"]`); if (li) list.appendChild(li); }); }
+      ovRenumber(list);
+    };
+    list.addEventListener('pointerdown', e => {
+      const li = e.target.closest('.ov-item'); if (!li || e.button !== 0) return;
+      const before = [...list.querySelectorAll('.ov-item')].map(x => x.dataset.ovTab).join('|');
+      drag = { li, x: e.clientX, y: e.clientY, lifted: false, before, timer: 0 };
+      if (!isChartTable(li.dataset.ovTab)) drag.timer = setTimeout(() => { if (drag && drag.li === li) { drag.lifted = true; li.classList.add('lifting'); } }, 250);
+    });
+    window.addEventListener('pointermove', e => {
+      if (!drag) return;
+      if (!drag.lifted) { if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) { clearTimeout(drag.timer); drag = null; } return; }
+      e.preventDefault();
+      const over = [...list.querySelectorAll('.ov-item')].find(li => { if (li === drag.li) return false; const r = li.getBoundingClientRect(); return e.clientY >= r.top && e.clientY <= r.bottom; });
+      if (over && !isChartTable(over.dataset.ovTab)) { const r = over.getBoundingClientRect(); list.insertBefore(drag.li, e.clientY < r.top + r.height / 2 ? over : over.nextSibling); ovRenumber(list); }
+      const box = panel.getBoundingClientRect(); // défilement automatique près des bords du panneau
+      if (e.clientY < box.top + 40) panel.scrollTop -= 14; else if (e.clientY > box.bottom - 40) panel.scrollTop += 14;
+    });
+    window.addEventListener('pointerup', () => endDrag(true)); // sur window : l'élément déplacé dans la liste ne perd pas le relâchement
+    window.addEventListener('pointercancel', () => endDrag(false));
+    list.addEventListener('keydown', e => { const li = e.target.closest('.ov-item'); if (li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activateTab(li.dataset.ovTab); ovSyncActive(); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && drag?.lifted) endDrag(false); });
   }
 
   function loadState() {
@@ -6295,6 +6388,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   }
 
   initSlideCatalog();
+  initSlideOverview();
   saveProjectBtn.addEventListener('click', saveProjectToFile);
 
   loadSaveBtn.addEventListener('click', () => {

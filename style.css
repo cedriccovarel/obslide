@@ -2284,3 +2284,23 @@ details.slide-scope-strip[open]>summary{margin-bottom:4px}
 .slide.ins-off-side .social-zone-main{grid-template-columns:minmax(0,1fr)!important}
 .slide-filter-obsrow.is-off span{font-size:12px;color:#8a4b0f}
 .annul-top:has(.annul-kpi + .annul-kpi) .annul-kpi{flex-basis:265px}.annul-top:has(.annul-kpi + .annul-kpi) .annul-kpi strong{font-size:44px}
+
+/* V29.50 : panneau latéral — bascule Paramètres / Aperçu des slides (réorganisation par maintien du clic) */
+.panel-mode { display: flex; gap: 4px; margin: 12px 0 4px; padding: 3px; background: #eef3f1; border-radius: 9px; }
+.panel-mode-btn { flex: 1; border: 0; background: transparent; padding: 7px 8px; border-radius: 7px; font: inherit; font-size: 12px; font-weight: 700; color: #4d5f5b; cursor: pointer; }
+.panel-mode-btn.active { background: #fff; color: var(--green-900); box-shadow: 0 1px 3px rgba(6,64,43,.18); }
+.panel-mode-btn:focus-visible { outline: 2px solid var(--green-500); outline-offset: 1px; }
+.control-panel.is-overview [data-params-only] { display: none; }
+.slide-overview .help { margin: 8px 0 10px; }
+.ov-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ov-item { position: relative; display: grid; grid-template-columns: 22px 1fr; gap: 6px; align-items: start; cursor: pointer; user-select: none; touch-action: none; border-radius: 8px; padding: 4px; }
+.ov-item:hover { background: #f3f7f5; }
+.ov-item.active .ov-thumb { outline: 3px solid var(--green-500); }
+.ov-num { font-size: 12px; font-weight: 800; color: #4d5f5b; text-align: right; padding-top: 2px; }
+.ov-thumb { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #fff; border: 1px solid #dce6e3; border-radius: 4px; }
+.ov-thumb > .slide { position: absolute; left: 0; top: 0; transform-origin: top left; box-shadow: none; pointer-events: none; }
+.ov-label { grid-column: 2; font-size: 11px; color: #4d5f5b; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-lock { font-size: 11px; }
+.ov-item.lifting { cursor: grabbing; background: #e6f0ec; box-shadow: 0 6px 18px rgba(6,64,43,.25); z-index: 2; }
+.ov-item.lifting .ov-thumb { transform: scale(1.03); }
+.ov-wait { font-size: 12px; color: #7c8b8e; }
