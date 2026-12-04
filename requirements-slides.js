@@ -427,7 +427,7 @@
     out += box(barX, y + rowH / 2 - 7, barW, 14, '#e4ede9', 7);
     out += box(barX, y + rowH / 2 - 7, barW * (maxShare ? share / maxShare : 0), 14, targetOf(r.target).color, 7);
     out += text(`${fmt(share, share < 10 ? 1 : 0)} %`, barX + barW + 16, y + rowH / 2 + 6, 17, 'start', '#06402B', 800);
-    out += text(plural(r.count, 'dossier', 'dossiers'), x + w - 8, y + rowH / 2 + 5, 13, 'end', '#5f736b', 500);
+    if (!opts.noCount) out += text(plural(r.count, 'dossier', 'dossiers'), x + w - 8, y + rowH / 2 + 5, 13, 'end', '#5f736b', 500);
     return out;
   }
   function targetLegend(y) {
@@ -494,12 +494,13 @@
   }
   function topSvg(m, c) {
     const n = Math.min(Number(m.topN) || 10, 15, c.ranked.length);
-    const ob0 = obligationBadges(c), rows0 = c.ranked.slice(0, n), used0 = new Set(ob0 ? rows0.flatMap(r => ob0.of(r)) : []);
+    // V29.48 : pastilles des exigences obligatoires et nombre de dossiers masquables (réglages de la slide).
+    const ob0 = m.hideBadges ? null : obligationBadges(c), rows0 = c.ranked.slice(0, n), used0 = new Set(ob0 ? rows0.flatMap(r => ob0.of(r)) : []);
     const legH = ob0 ? (used0.size ? legendHeight(used0.size) : 30) : 0, legTop = 868 - legH;
     const rowH = Math.min(64, Math.floor(((ob0 ? legTop - 8 : 824) - 164) / Math.max(n, 1)));
     let out = text('#', LEFT + 14, 148, 13, 'middle', '#5f7b6f', 800) + text('EXIGENCE', LEFT + 112, 148, 13, 'start', '#5f7b6f', 800, 'letter-spacing="1.5"');
     out += text('PART DES DOSSIERS', LEFT + 40 + (CW - 40) * 0.56, 148, 13, 'start', '#5f7b6f', 800, 'letter-spacing="1.5"');
-    out += text('DOSSIERS', RIGHT - 8, 148, 13, 'end', '#5f7b6f', 800, 'letter-spacing="1.5"');
+    if (!m.hideCount) out += text('DOSSIERS', RIGHT - 8, 148, 13, 'end', '#5f7b6f', 800, 'letter-spacing="1.5"');
     const maxShare = pct(c.ranked[0]?.count || 0, c.dossiers), ob = ob0, rows = rows0;
     const rowBadges = rows.map(r => ob ? ob.of(r) : []), used = new Set(rowBadges.flat());
     if (ob) numberBadges(ob.badges.filter(b => used.has(b)));
@@ -507,7 +508,7 @@
       const y = 164 + i * rowH, badges = rowBadges[i];
       if (i % 2 === 0) out += box(LEFT, y, CW, rowH - 4, '#f4f8f6', 10);
       out += text(String(i + 1), LEFT + 14, y + rowH / 2 + 4, 17, 'middle', '#06402B', 900);
-      out += reqRow(LEFT + 36, y, CW - 40, r, c.dossiers, maxShare, {h: rowH - 4, size: rowH > 44 ? 18 : rowH > 34 ? 16 : 14, badges, badgeZone: 270});
+      out += reqRow(LEFT + 36, y, CW - 40, r, c.dossiers, maxShare, {h: rowH - 4, size: rowH > 44 ? 18 : rowH > 34 ? 16 : 14, badges, badgeZone: 270, noCount: !!m.hideCount});
     });
     // V29.10 : avec la table des exigences obligatoires, la légende des pastilles remplace celle des cibles.
     if (ob) return out + (used.size ? badgeLegend(ob.badges.filter(b => used.has(b)), legTop) : text('Aucune de ces exigences n’est obligatoire pour les mentions ou profils du périmètre.', LEFT, 852, 13, 'start', '#5f736b', 500));
@@ -657,6 +658,8 @@
       <div class="field"><label>Titre</label><input type="text" data-req-field="title" value="${esc(m.title)}" placeholder="${esc(meta[2])}"></div>
       <div class="field"><label>Sous-titre</label><input type="text" data-req-field="subtitle" value="${esc(m.subtitle)}" placeholder="${esc(meta[3])}"></div>
       <div class="field"><label>Nombre d’exigences</label>${sel('topN', m.topN, [5, 8, 10, 12, 15].map(n => [n, `Top ${n}`]))}</div>
+      ${m.view === 'top' ? `<label class="req-slide-toggle"><input type="checkbox" data-req-field="hideBadges" ${m.hideBadges ? 'checked' : ''}> Masquer les pastilles des exigences obligatoires${obligations ? '' : ' (aucune table importée)'}</label>
+      <label class="req-slide-toggle"><input type="checkbox" data-req-field="hideCount" ${m.hideCount ? 'checked' : ''}> Masquer le nombre de dossiers</label>` : ''}
       ${m.view === 'mentions' ? `<div class="field"><label>Mention analysée</label>${sel('mentionFocus', m.mentionFocus, [['', 'La plus demandée'], ...o.mentions.map(x => [x, x])])}</div>` : ''}
     </div>
     <div class="control-section"><h3>Filtres de la slide</h3>
