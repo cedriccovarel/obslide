@@ -2198,9 +2198,9 @@ body.presentation-mode .tab-dup{display:none!important}
 /* G — familles de MOA */
 .mt-moa{display:grid;gap:22px;flex:1;min-height:0}
 .mt-moa-panel{display:flex;flex-direction:column;min-height:0;border:1px solid #dfe8e4;border-radius:12px;padding:10px 12px}
-.mt-moa-panel h4{margin:0;font-size:16px;font-weight:900;color:#06402B}.mt-moa-panel .mt-svg{flex:1;min-height:0}
+.mt-moa-panel h4{margin:0;font-size:19px;font-weight:900;color:#06402B}.mt-moa-panel .mt-svg{flex:1;min-height:0}
 .mt-moa-den .low{color:#8a4b2c;font-style:italic}
-.mt-moa-den{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;font-weight:700;color:#4f625c}
+.mt-moa-den{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;font-weight:700;color:#4f625c}
 /* panneau de réglages */
 .mt-checks{display:flex;flex-direction:column;gap:3px;max-height:220px;overflow:auto;font-size:13px}
 .mt-checks label{display:flex;gap:6px;align-items:flex-start}

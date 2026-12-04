@@ -219,24 +219,24 @@ const NOT_CONNECTED='Aucune donnée : connecte les données de l’Observatoire 
 const emptyPage=(h,model,msg)=>h.head(model.title,model.subtitle)+`<div class="an-empty an-empty-page">${msg}</div>`;
 
 /* ---------------- graphiques ---------------- */
-function lineSvg(years,series,model,C,colors,{W=1490,H=470,endLabels=true,compact=false,max=null}={}){
-  const R=endLabels?230:compact?14:24, L=compact?44:62, T=compact?14:22, B=compact?30:44;
+function lineSvg(years,series,model,C,colors,{W=1490,H=470,endLabels=true,compact=false,max=null,big=false}={}){
+  const R=endLabels?230:compact?(big?26:14):24, L=compact?(big?62:44):62, T=compact?(big?18:14):22, B=compact?(big?40:30):44;
   const vals=series.flatMap(s=>years.map(y=>val(s,y,model,C)).filter(v=>v!=null));
   const mx=max!=null?max:Math.max(model.measure==='share'?0.05:1,...vals)*1.08;
   const x=i=>L+(years.length<2?(W-L-R)/2:i*(W-L-R)/(years.length-1)), yy=v=>T+(H-T-B)*(1-v/mx);
-  const pctAxis=model.measure==='share'&&model.unit!=='occurrences', fs=compact?12:15;
+  const pctAxis=model.measure==='share'&&model.unit!=='occurrences', fs=big?17:compact?12:15;
   const ticks=[0,.25,.5,.75,1].map(t=>t*mx);
   let out=`<svg class="mt-svg" viewBox="0 0 ${W} ${H}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" aria-label="Évolution annuelle">`;
   out+=ticks.map(t=>`<line x1="${L}" x2="${W-R}" y1="${yy(t)}" y2="${yy(t)}" stroke="#e3ebe7"/><text x="${L-8}" y="${yy(t)+5}" text-anchor="end" font-size="${fs-2}" fill="#5b6b65">${pctAxis?Math.round(t*100)+' %':fmtN(t)}</text>`).join('');
-  out+=years.map((y,i)=>`<text x="${x(i)}" y="${H-(compact?8:14)}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="${y===C.inc?'#8a9a95':'#0b5d43'}">${y}${y===C.inc&&!compact?'*':''}</text>`).join('');
+  out+=years.map((y,i)=>`<text x="${x(i)}" y="${H-(big?12:compact?8:14)}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="${y===C.inc?'#8a9a95':'#0b5d43'}">${y}${y===C.inc&&!compact?'*':''}</text>`).join('');
   const ends=[];
   series.forEach(s=>{ const c=colors[s.key]; let seg=[], prev=null;
     years.forEach((y,i)=>{ const v=val(s,y,model,C);
       if(v==null){ prev=null; return; } // année non renseignée : pas de liaison artificielle
-      if(prev){ const dash=y===C.inc?' stroke-dasharray="7 6"':''; seg.push(`<line x1="${x(prev.i)}" y1="${yy(prev.v)}" x2="${x(i)}" y2="${yy(v)}" stroke="${c}" stroke-width="${compact?2.5:3.5}" stroke-linecap="round"${dash}/>`); }
+      if(prev){ const dash=y===C.inc?' stroke-dasharray="7 6"':''; seg.push(`<line x1="${x(prev.i)}" y1="${yy(prev.v)}" x2="${x(i)}" y2="${yy(v)}" stroke="${c}" stroke-width="${big?3.5:compact?2.5:3.5}" stroke-linecap="round"${dash}/>`); }
       prev={i,v}; });
     out+=seg.join('');
-    years.forEach((y,i)=>{ const v=val(s,y,model,C); if(v==null) return; out+=`<circle cx="${x(i)}" cy="${yy(v)}" r="${compact?3:4.5}" fill="#fff" stroke="${c}" stroke-width="2.2"/>`;
+    years.forEach((y,i)=>{ const v=val(s,y,model,C); if(v==null) return; out+=`<circle cx="${x(i)}" cy="${yy(v)}" r="${big?5:compact?3:4.5}" fill="#fff" stroke="${c}" stroke-width="2.2"/>`;
       if(model.showValues&&!compact) out+=`<text x="${x(i)}" y="${yy(v)-11}" text-anchor="middle" font-size="13" font-weight="700" fill="${c}">${fmtV(v,model)}</text>`; });
     const li=years.map((y,i)=>[i,val(s,y,model,C)]).filter(p=>p[1]!=null).pop(); if(li) ends.push({s,c,y:yy(li[1]),x:x(li[0]),v:li[1]}); });
   if(endLabels){ ends.sort((a,b)=>a.y-b.y); for(let i=1;i<ends.length;i++) if(ends[i].y-ends[i-1].y<20) ends[i].y=ends[i-1].y+20;
@@ -362,10 +362,12 @@ const RENDER={
     const fams=[...new Set(baseFilter(R,model).map(r=>r.moaFam))];
     const panels=Array.isArray(model.moaPanels)&&model.moaPanels.length?model.moaPanels:['Promoteur','Bailleur social','Autres'];
     const shown=selectSeries(C0,model,Number(model.maxLines)||4), colors=colorMap(shown.map(s=>s.key),model.level,model);
-    const per=panels.map(p=>{ const list=p==='Autres'?fams.filter(f=>!panels.includes(f)):[p]; const C=compute(R,{...model,moaFamilies:list},{years:C0.years}); return {p,list,C}; });
-    const mx=Math.max(0.01,...per.flatMap(x=>shown.map(s=>x.C.series.find(z=>z.key===s.key)).filter(Boolean).flatMap(s=>C0.years.map(y=>val(s,y,model,x.C)||0))))*1.1;
+    const per=panels.map(p=>{ const list=p==='Toutes'?fams:p==='Autres'?fams.filter(f=>!panels.includes(f)):[p]; const C=p==='Toutes'?C0:compute(R,{...model,moaFamilies:list},{years:C0.years}); return {p,list,C}; });
+    const nP=per.length, pW=Math.round((1490-22*(nP-1))/nP-26), pH=nP>=3?505:nP===2?495:480; // vue = place réelle du panneau : pas de marges perdues
+    const mx0=Math.max(0.01,...per.flatMap(x=>shown.map(s=>x.C.series.find(z=>z.key===s.key)).filter(Boolean).flatMap(s=>C0.years.map(y=>val(s,y,model,x.C)||0))))*1.1;
+    const mx=model.measure==='share'&&model.unit!=='occurrences'?Math.min(1,Math.ceil(mx0*5)/5):mx0; // graduations rondes : maximum multiple de 20 %, repères tous les 5 % ou plus
     const body=`<div class="mt-moa" style="grid-template-columns:repeat(${per.length},1fr)">${per.map(x=>{ const ser=shown.map(s=>x.C.series.find(z=>z.key===s.key)||{key:s.key,name:s.name,values:{}});
-      return `<div class="mt-moa-panel"><h4>${esc0(x.p==='Autres'?'Autres familles':x.p)}</h4>${lineSvg(C0.years,ser,model,x.C,colors,{W:460,H:500,endLabels:false,compact:true,max:mx})}
+      return `<div class="mt-moa-panel"><h4>${esc0(x.p==='Toutes'?'Toutes familles confondues':x.p==='Autres'?'Autres familles':x.p)}</h4>${lineSvg(C0.years,ser,model,x.C,colors,{W:pW,H:pH,endLabels:false,compact:true,big:true,max:mx})}
         <div class="mt-moa-den">${C0.years.map(y=>{ const n=x.C.panel[y]?.ex||0; return `<span class="${n<(Number(model.minPanel)||0)?'low':''}">${y} : ${fmtN(n)}${n<(Number(model.minPanel)||0)?'*':''}</span>`; }).join('')}</div></div>`; }).join('')}</div>`;
     return `${h.head(model.title,model.subtitle,'Même échelle, mêmes années et mêmes couleurs pour chaque famille ; effectif exploitable sous chaque graphique.')}<div class="mt-body">${body}${legend(shown,colors,model)}</div>${foot(model,C0,[...(per.some(x=>C0.years.some(y=>(x.C.panel[y]?.ex||0)<(Number(model.minPanel)||0)))?[`* panel de moins de ${model.minPanel} opérations : tendance fragile`]:[]),...(model.nature==='all'?['Neuf et rénovation mélangés : filtrer la nature pour comparer les familles à type de projet égal']:[])])}`;
   }
@@ -415,7 +417,7 @@ function controls(type,model,h){
   if(type==='mtTransition') specific=selectField('Transition',p('preset'),Object.entries(PRESETS).map(([k,v])=>({value:k,label:v.label})));
   if(type==='mtCreatedCertified'){ const ys=compute(R,model,{axis:'certified',sameDate:false}).allYears; specific=`${selectField('Année',p('year'),[{value:'',label:'Auto (dernière année complète)'},...ys.map(y=>({value:String(y),label:String(y)}))])}${selectField('Classement',p('topN'),[5,10,15].map(n=>({value:n,label:'Top '+n})))}<p class="help">Recommandé : 2024 et après (mentions renseignées pour au moins 86 % des certifications).</p>`; }
   if(type==='mtMoaFamilies'){ const pn=Array.isArray(model.moaPanels)&&model.moaPanels.length?model.moaPanels:['Promoteur','Bailleur social','Autres'];
-    specific=`<div class="field"><label>Colonnes (familles de MOA)</label><div class="mt-checks">${[...fams,'Autres'].map(f=>`<label><input type="checkbox" data-mt-panel="${esc0(f)}" ${pn.includes(f)?'checked':''}> ${esc0(f==='Autres'?'Autres familles (regroupées)':f)}</label>`).join('')}</div></div>${field('Mentions suivies au maximum',p('maxLines'),'number',{step:1,min:1,max:8})}`; }
+    specific=`<div class="field"><label>Colonnes (familles de MOA)</label><div class="mt-checks">${['Toutes',...fams,'Autres'].map(f=>`<label><input type="checkbox" data-mt-panel="${esc0(f)}" ${pn.includes(f)?'checked':''}> ${esc0(f==='Toutes'?'Toutes familles confondues':f==='Autres'?'Autres familles (regroupées)':f)}</label>`).join('')}</div></div>${field('Mentions suivies au maximum',p('maxLines'),'number',{step:1,min:1,max:8})}`; }
   const dataSec=`<div class="control-section"><h3>Données</h3>${type==='mtTransition'?'':source}${type==='mtCreatedCertified'||type==='mtTransition'?'':axis}${measure}${unit}${type==='mtTransition'?'':level}${yearsF}${disp}${specific}</div>`;
   return texts+dataSec+seriesSection(type,model,R)+perim+checkSection(type,model,R)+rulesSection(R);
 }
