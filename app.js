@@ -2393,7 +2393,8 @@ Paris\t7">${esc(state.map.paste || '')}</textarea></div>
   function renderRankedListControls(kind, singularLabel) {
     const model = state[kind];
     const denom = dataRuntime.connected ? '' : `<div class="control-section"><h3>Dénominateurs des parts</h3><p class="help">Sans données connectées, indiquer le nombre d’opérations (et de logements) du panel : « Part opérations » = opérations concernées ÷ opérations du panel. Vide : parts affichées « — ».</p>${field('Opérations du panel', kind + '.panelOperations', 'number', {step:'1', min:0, allowBlank:true})}${field('Logements du panel', kind + '.panelDwellings', 'number', {step:'1', min:0, allowBlank:true})}</div>`;
-    return denom + `<div class="control-section moa-import-section">
+    const fam = dataRuntime.connected ? `<div class="control-section"><h3>Regroupement</h3><label class="req-slide-toggle"><input type="checkbox" data-ranked-families="${esc(kind)}" ${model.detailLabels ? '' : 'checked'}> Regrouper en grandes familles</label><p class="help">${kind === 'mentionList' ? 'Mêmes familles que les slides « Évolution des mentions et labels » (règles modifiables sur ces slides) : BEE+, BBCA, Labels Effinergie, Biosourcé…' : 'Ex. Cep RE 2020 −5 / −10 / −20 % → « Cep inférieur à la RE 2020 » ; IC 2028 / 2031 → « seuils anticipés » ; Gain 30 à 60 % → « Rénovation : gain énergétique ».'} Une opération n’est comptée qu’une fois par famille. Décoché : intitulés détaillés.</p></div>` : '';
+    return denom + fam + `<div class="control-section moa-import-section">
       <h3>Importer depuis Excel / Google Sheets</h3>
       <p class="help">Copie deux colonnes : <strong>${esc(singularLabel)}</strong> puis <strong>Nombre / occurrences</strong>. La ligne d’en-tête peut être incluse.</p>
       <div class="field"><label>Liste + valeur</label><textarea rows="8" data-ranked-import-paste="1" data-kind="${esc(kind)}" placeholder="${esc(singularLabel)}	Occurrences
@@ -5871,6 +5872,11 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       saveState();
       return;
     }
+    if (t.dataset.rankedFamilies !== undefined) {
+      const m = state[t.dataset.rankedFamilies]; if (!m) return;
+      m.detailLabels = !t.checked; dataRefreshActiveSlideFromFilter(); saveState(); renderSlide();
+      return;
+    }
     if (t.dataset.rankedImportPaste !== undefined) {
       const kind = t.dataset.kind;
       if (kind && state[kind]) state[kind].importPaste = t.value;
@@ -8456,14 +8462,29 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   // « Voir Mentions » dans la cellule Performance renvoie à la colonne Mentions : ce n'est pas une performance.
   function dataIsPerfPointer(n){return /^voir (les )?mentions?$/.test(dataNorm(n));}
   function dataLevelLabel(h,v){const sub=String(h).replace(/^Niveau\s+/i,'').trim(),sv=String(v??'').trim();if(dataBoolish(v))return sub;const val=dataPerfName(sv);return dataNorm(val).startsWith(dataNorm(sub))?val:`${sub} ${sv}`;}
-  function dataAggregateTags(ops,kind){
+  // V29.49 : grandes familles (slides Mentions / Performances les plus observées). Mentions : mêmes règles que les slides
+  // « Évolution des mentions et labels » (market-trends.js, modifiables). Performances : seuils RE 2020 / RT 2012 / IC / rénovation.
+  const PERF_FAMILY_RULES=[
+    ['Cep,nr inférieur à la RE 2020',/^cep ?,? ?nr\b/],['Cep inférieur à la RE 2020',/^cep\b/],['Bbio inférieur à la RE 2020',/^bbio\b/],
+    ['RE 2020 inférieur à la réglementation',/^re ?2020 ?-|passif re ?2020/],['RE 2020 réglementaire',/^re ?2020$/],
+    ['IC Énergie : seuils anticipés 2028 / 2031',/^ic energie (2028|2031)/],['IC Énergie : seuil 2025',/^ic energie 2025/],
+    ['IC Construction : seuils anticipés 2028 / 2031',/^ic construction (2028|2031)/],['IC Construction : seuil 2025',/^ic construction 2025/],
+    ['RT 2012 inférieur à la réglementation',/^rt ?2012 ?-|passif rt ?2012/],['RT 2012 réglementaire',/^rt ?2012$/],
+    ['Rénovation : niveaux HPE / BBC / Passif (150, 80)',/(hpe|bbc|passif) renovation|^(niveau )?(150|80)\b/],['Biosourcé',/^biosourc/],['Rénovation : gain énergétique',/^gain\b/],
+    ['Rénovation : étiquette DPE',/etiquette dpe/],['Rénovation : isolation thermique minimale',/isolation thermique minimale/]
+  ];
+  function dataTagFamily(n,kind){
+    if(kind==='mention'){ const f=window.OBSMarket?._test?.family; return f?f(n):n; }
+    const k=dataNorm(dataPerfName(n)); return (PERF_FAMILY_RULES.find(r=>r[1].test(k))||[n])[0];
+  }
+  function dataAggregateTags(ops,kind,families=false){
     const m=new Map();
     const addGlobal=(n,o)=>{n=String(n||'').trim();if(!n)return;if(kind==='performance')n=dataPerfName(n);const k=dataTagKey(n,kind);if(!m.has(k))m.set(k,{name:n,value:0,dwellings:0,buildings:0});const item=m.get(k);item.value++;item.dwellings+=Math.max(0,num(o?.dwellings));item.buildings+=Math.max(0,num(o?.buildings));};
     ops.forEach(o=>{
       // Un même libellé n'est compté qu'une fois par opération, même s'il apparaît
       // à la fois dans la cellule agrégée et dans une colonne dédiée Oui/Non.
       const perOperation=new Map();
-      const add=n=>{n=String(n||'').trim();if(!n||(kind==='performance'&&dataIsPerfPointer(n)))return;const k=dataTagKey(n,kind);if(!perOperation.has(k))perOperation.set(k,n);};
+      const add=n=>{n=String(n||'').trim();if(!n||(kind==='performance'&&dataIsPerfPointer(n)))return;if(families)n=dataTagFamily(n,kind);const k=dataTagKey(n,kind);if(!perOperation.has(k))perOperation.set(k,n);};
       dataSplitValues(kind==='mention'?o.mentions:o.performance).forEach(add);
       const rows=o.rawRows||[o.raw];
       rows.forEach(r=>Object.entries(r||{}).forEach(([h,v])=>{
@@ -8477,9 +8498,9 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     });
     return [...m.values()].sort((a,b)=>b.value-a.value||a.name.localeCompare(b.name,'fr'));
   }
-  function dataOperationHasTag(o,kind,label){
+  function dataOperationHasTag(o,kind,label,families=false){
     const wanted=dataTagKey(label,kind), found=new Set();
-    const add=n=>{n=String(n||'').trim();if(n)found.add(dataTagKey(n,kind));};
+    const add=n=>{n=String(n||'').trim();if(n)found.add(dataTagKey(families?dataTagFamily(n,kind):n,kind));};
     dataSplitValues(kind==='mention'?o.mentions:o.performance).forEach(add);
     const rows=o.rawRows||[o.raw];
     rows.forEach(r=>Object.entries(r||{}).forEach(([h,v])=>{
@@ -8525,8 +8546,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     else if(type==='moaList')model.items=dataAggregateMoa(ops);
     else if(ANALYTICS_TYPES.includes(type))window.OBSAnalytics.aggregate(type,ops,model,{dataNumber,tags:dataAggregateTags,anonymized:!!dataRuntime.anonymized,allOps:dataRuntime.operations,contracts:dataContractList});
     else if(type==='stakeholderSplit')model.items=dataAggregateNamed(ops,o=>o.moaType||'Non précisé').map(x=>({name:x.name,value:x.value}));
-    else if(type==='mentionList'){model.items=dataAggregateTags(ops,'mention');model.connectedTotals={operations:ops.length,covered:ops.filter(o=>dataHasTag(o,'mention')).length,dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}
-    else if(type==='performanceList'){model.items=dataAggregateTags(ops,'performance');model.connectedTotals={operations:ops.length,covered:ops.filter(o=>dataHasTag(o,'performance')).length,dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}
+    else if(type==='mentionList'){model.items=dataAggregateTags(ops,'mention',!model.detailLabels);model.connectedTotals={operations:ops.length,covered:ops.filter(o=>dataHasTag(o,'mention')).length,dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}
+    else if(type==='performanceList'){model.items=dataAggregateTags(ops,'performance',!model.detailLabels);model.connectedTotals={operations:ops.length,covered:ops.filter(o=>dataHasTag(o,'performance')).length,dwellings:ops.reduce((s,o)=>s+Math.max(0,num(o.dwellings)),0),buildings:ops.reduce((s,o)=>s+Math.max(0,num(o.buildings)),0)};}
     else if(type==='labels'){model.labels=dataAggregateTags(ops,'mention');model.performances=dataAggregateTags(ops,'performance');}
     else if(type==='evolution'){const basis=dataEvolutionBasis(ops,model.yearBasis);model.basisUsed=basis;model.undated=ops.filter(o=>!dataEvolutionYear(o,basis)).length;const ex={},mode=['detail','active'].includes(model.statusMode)?model.statusMode:'all';model.rows=dataAggregateEvolution(ops,basis,mode,ex);model.statusExcluded=mode==='active'?ex:null;model.statusTotals=ops.filter(o=>dataEvolutionYear(o,basis)).reduce((t,o)=>{t[o.contractState||'active']=(t[o.contractState||'active']||0)+1;return t;},{});const present=new Set(model.rows.flatMap(r=>['ln','lr','tn','tr','te'].filter(k=>r[k]>0)));model.visible={ln:present.has('ln'),lr:present.has('lr'),tn:present.has('tn'),tr:present.has('tr'),te:present.has('te')};if(model.solo&&present.has(model.solo))for(const k of Object.keys(model.visible))model.visible[k]=k===model.solo;}
     else if(type==='heatingMatrix'){const a=dataAggregateMatrix(ops,'heatingBefore','heatingAfter');model.vectors=a.vectors;model.values=a.values;}
@@ -8778,7 +8799,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     }
   });
 
-  slide.addEventListener('click',e=>{if(!dataRuntime.connected)return;const activeModel=state[tabType(activeTab)];const clickOps=DATA_CONNECTED_TYPES.includes(tabType(activeTab))&&activeModel?dataOpsForModel(activeModel):dataRuntime.filtered;const status=e.target.closest('[data-data-status-key]');if(status){const key=status.dataset.dataStatusKey;const ops=clickOps.filter(o=>o.status===key);const labels={notStarted:'Non démarrée',incomplete:'Dossier incomplet',planned:'Analyse planifiée',analysis:'Analyse réalisée',visit:'Visite réalisée',compliant:'Évaluation conforme'};dataOpenExplorer(labels[key]||key,ops,`${ops.length} opération${ops.length>1?'s':''} · tunnel de certification`);return;}const tag=e.target.closest('[data-data-tag-kind][data-data-tag-label]');if(tag){const kind=tag.dataset.dataTagKind,label=tag.dataset.dataTagLabel;const ops=clickOps.filter(o=>dataOperationHasTag(o,kind,label));dataOpenExplorer(label,ops,`${ops.length} opération${ops.length>1?'s':''} · ${kind==='mention'?'mention':'performance'}`);return;}const moa=e.target.closest('[data-data-moa]');if(moa){const name=moa.dataset.dataMoa;const ops=clickOps.filter(o=>o.moa===name);dataOpenExplorer(name,ops,`${ops.length} opération${ops.length>1?'s':''} · ${frSmart(ops.reduce((s,o)=>s+o.dwellings,0))} logements`);return;}const region=e.target.closest('[data-data-region]');if(region){const name=region.dataset.dataRegion;const ops=clickOps.filter(o=>REGION_BY_DEPARTMENT[o.department]===name);dataOpenExplorer(name,ops,`${ops.length} opération${ops.length>1?'s':''}`);return;}const dep=e.target.closest('[data-data-department]');if(dep){const code=dep.dataset.dataDepartment;const ops=code==='IDF'?clickOps.filter(o=>DATA_IDF_CODES.includes(o.department)):clickOps.filter(o=>o.department===code);dataOpenExplorer(code==='IDF'?'Île-de-France':dataDepartmentName(code),ops,`${ops.length} opération${ops.length>1?'s':''}`);}});
+  slide.addEventListener('click',e=>{if(!dataRuntime.connected)return;const activeModel=state[tabType(activeTab)];const clickOps=DATA_CONNECTED_TYPES.includes(tabType(activeTab))&&activeModel?dataOpsForModel(activeModel):dataRuntime.filtered;const status=e.target.closest('[data-data-status-key]');if(status){const key=status.dataset.dataStatusKey;const ops=clickOps.filter(o=>o.status===key);const labels={notStarted:'Non démarrée',incomplete:'Dossier incomplet',planned:'Analyse planifiée',analysis:'Analyse réalisée',visit:'Visite réalisée',compliant:'Évaluation conforme'};dataOpenExplorer(labels[key]||key,ops,`${ops.length} opération${ops.length>1?'s':''} · tunnel de certification`);return;}const tag=e.target.closest('[data-data-tag-kind][data-data-tag-label]');if(tag){const kind=tag.dataset.dataTagKind,label=tag.dataset.dataTagLabel;const fam=!!activeModel&&['mentionList','performanceList'].includes(tabType(activeTab))&&!activeModel.detailLabels;const ops=clickOps.filter(o=>dataOperationHasTag(o,kind,label,fam));dataOpenExplorer(label,ops,`${ops.length} opération${ops.length>1?'s':''} · ${kind==='mention'?'mention':'performance'}`);return;}const moa=e.target.closest('[data-data-moa]');if(moa){const name=moa.dataset.dataMoa;const ops=clickOps.filter(o=>o.moa===name);dataOpenExplorer(name,ops,`${ops.length} opération${ops.length>1?'s':''} · ${frSmart(ops.reduce((s,o)=>s+o.dwellings,0))} logements`);return;}const region=e.target.closest('[data-data-region]');if(region){const name=region.dataset.dataRegion;const ops=clickOps.filter(o=>REGION_BY_DEPARTMENT[o.department]===name);dataOpenExplorer(name,ops,`${ops.length} opération${ops.length>1?'s':''}`);return;}const dep=e.target.closest('[data-data-department]');if(dep){const code=dep.dataset.dataDepartment;const ops=code==='IDF'?clickOps.filter(o=>DATA_IDF_CODES.includes(o.department)):clickOps.filter(o=>o.department===code);dataOpenExplorer(code==='IDF'?'Île-de-France':dataDepartmentName(code),ops,`${ops.length} opération${ops.length>1?'s':''}`);}});
 
   window.OBSNexityMap.configure({
     getModel: () => state.nexityMap,
