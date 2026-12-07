@@ -535,7 +535,7 @@
         opts.objectName = `${GRAD_PREFIX}${id}|${opts.objectName}`;
       } else if (fillColor) opts.fill = { color: fillColor.hex, transparency: transparencyOf(fillColor.a * opacity) };
       else opts.fill = { type: 'none' };
-      if (border) opts.line = { color: border.color.hex, width: +(bw * this.ptPerPx).toFixed(2), transparency: transparencyOf(border.color.a * opacity), dashType: dashOf(border.style) };
+      if (border) opts.line = { color: border.color.hex, width: el.dataset && el.dataset.linePt ? +el.dataset.linePt : +(bw * this.ptPerPx).toFixed(2), transparency: transparencyOf(border.color.a * opacity), dashType: dashOf(border.style) };
       else opts.line = { type: 'none' };
       if (shadow) {
         opts.shadow = {

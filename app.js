@@ -447,7 +447,7 @@ const MAP_GEOJSON_URLS = [
       }
     },
     map: {
-      title: 'CARTOGRAPHIE DES OPÉRATIONS',
+      title: 'Carte nationale · opérations par département',
       subtitle: 'Répartition des opérations par département',
       level: 'department',
       unit: 'operations',
@@ -671,6 +671,8 @@ const MAP_GEOJSON_URLS = [
   defaults.presentation.order.splice(defaults.presentation.order.indexOf('map') + 1, 0, 'nexityMap', 'nexityPodium');
 
   let state = loadState();
+  // V29.55 : l'ancien titre par défaut de la carte prend celui du gabarit « Cartographie nationale » (titre saisi : inchangé)
+  if (state.map && state.map.title === 'CARTOGRAPHIE DES OPÉRATIONS') state.map.title = defaults.map.title;
   if (state.tunnel && Array.isArray(state.tunnel.statuses)) {
     const oldTunnel = new Map(state.tunnel.statuses.filter(Boolean).map(item => [item.key, item]));
     state.tunnel.statuses = [
@@ -1866,6 +1868,9 @@ Paris\t7">${esc(state.map.paste || '')}</textarea></div>
     return `<label class="topic-toggle"><input type="checkbox" data-toggle-bind="${esc(path)}" ${checked ? 'checked' : ''}><span>${esc(label)}</span></label>`;
   }
 
+  // Bulles d'effectifs du tunnel : palette CCIPC liée au statut métier (fond / contour / chiffre), contour plein 0,75 pt (= 1,25 px sur la diapositive 1600 px = 960 pt)
+  const TUNNEL_PALETTE={notStarted:{fill:'#D9EFFE',line:'#88BFE6',text:'#123F6A'},incomplete:{fill:'#E5F2FB',line:'#9BC7E6',text:'#123F6A'},planned:{fill:'#F5F5F5',line:'#E7E6E6',text:'#000000'},analysis:{fill:'#F5F5F5',line:'#E7E6E6',text:'#000000'},visit:{fill:'#195837',line:'#16864F',text:'#FFFFFF'},compliant:{fill:'#B9F4D1',line:'#16864F',text:'#06402B'}};
+  const TUNNEL_PALETTE_DEFAULT=TUNNEL_PALETTE.planned, TUNNEL_LINE_PX=1.25;
   function tunnelTotal() {
     return (state.tunnel?.statuses || []).reduce((total, item) => total + Math.max(0, num(item.value)), 0);
   }
@@ -3096,7 +3101,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     performanceList: [['kpis', 'Chiffres clés (à droite)']],
     mentionList: [['kpis', 'Chiffres clés (au-dessus)']],
     socialZoning: [['side', 'Panneau de droite (zones, totaux)']],
-    map: [['total', 'Encart « Total » (à droite)'], ['idf', 'Zoom Île-de-France / régions les plus représentées (à droite)'], ['zoomPanel', 'Panneau du zoom régional (à droite)']],
+    map: [['total', 'Encart « Total » (à droite)'], ['idf', 'Classement : régions / départements les plus représentés (à droite)'], ['zoomPanel', 'Panneau du zoom régional (à droite)']],
     communeMap: [['panel', 'Panneau de droite (classement, légende, notes)']]
   };
   function insetsOf(type) { return [...(INSETS[type] || []), ...(INSET_TIP.includes(type) ? [['tip', 'Encadré d’aide (en haut à droite)']] : [])]; }
@@ -4588,16 +4593,70 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       {cls:'execution',name:'EXÉCUTION',desc:'3. Évaluation en phase exécution',icon:'assets/tunnel_execution.png'},
       {cls:'delivery',name:'LIVRAISON',desc:'4. Contrôle et délivrance de la certification',icon:'assets/tunnel_delivery.png'}
     ];
-    const colors=['blue','blue2','green1','green2','mint','mint2'];
     return `${head(state.tunnel.title,state.tunnel.subtitle)}
       <div class="tunnel-phase-wrap"><div class="tunnel-arrow">→</div><div class="tunnel-phase-row">${phases.map(p=>`<div class="phase-arrow ${p.cls}"><div><small>PHASE</small><b>${p.name}</b></div><img src="${p.icon}" alt=""></div>`).join('')}</div></div>
       <div class="tunnel-phase-desc">${phases.map(p=>`<div>${esc(p.desc)}</div>`).join('')}</div>
       <div class="tunnel-dotted"></div>
-      <div class="tunnel-bubbles">${state.tunnel.statuses.map((item,i)=>`<div class="tunnel-status ${colors[i]||'green1'} ${dataRuntime.connected?'data-clickable':''}" ${dataRuntime.connected?`data-data-status-key="${esc(item.key)}" title="Afficher les opérations correspondantes"`:''}><div class="status-bubble ${dataRuntime.connected?'data-clickable':''}" ${dataRuntime.connected?`data-data-status-key="${esc(item.key)}"`:''}>${frSmart(item.value)}${item.key==='compliant'?'<sup>*</sup>':''}</div><div class="status-label ${dataRuntime.connected?'data-clickable data-status-label-clickable':''}" ${dataRuntime.connected?`data-data-status-key="${esc(item.key)}"`:''}>${esc(item.label)}</div><div class="status-pct ${dataRuntime.connected?'data-clickable':''}" ${dataRuntime.connected?`data-data-status-key="${esc(item.key)}"`:''}>${fr(tunnelPercent(item.value),1)} %</div>${item.key==='compliant'?`<div class="sold-note">* dont ${frSmart(state.tunnel.sold)} soldés</div>`:''}</div>`).join('')}</div>
+      <div class="tunnel-bubbles">${state.tunnel.statuses.map((item,i)=>`<div class="tunnel-status st-${esc(item.key)} ${dataRuntime.connected?'data-clickable':''}" ${dataRuntime.connected?`data-data-status-key="${esc(item.key)}" title="Afficher les opérations correspondantes"`:''}><div class="status-bubble ${dataRuntime.connected?'data-clickable':''}" ${dataRuntime.connected?`data-data-status-key="${esc(item.key)}"`:''} data-line-pt="0.75"><span class="status-num">${frSmart(item.value)}${item.key==='compliant'?'<sup>*</sup>':''}</span></div><div class="status-label ${dataRuntime.connected?'data-clickable data-status-label-clickable':''}" ${dataRuntime.connected?`data-data-status-key="${esc(item.key)}"`:''}>${esc(item.label)}</div><div class="status-pct ${dataRuntime.connected?'data-clickable':''}" ${dataRuntime.connected?`data-data-status-key="${esc(item.key)}"`:''}>${fr(tunnelPercent(item.value),1)} %</div>${item.key==='compliant'?`<div class="sold-note">* dont ${frSmart(state.tunnel.sold)} soldés</div>`:''}</div>`).join('')}</div>
       <div class="tunnel-footer"><div class="period-box"><b>${esc(state.tunnel.period)}</b><span>PÉRIODE D’ÉTUDE</span></div><div class="cancelled-box"><span>Sur la période <b>${frSmart(state.tunnel.cancelled)}</b> dossiers ont été annulés ou abandonnés</span></div></div>`;
   }
 
+  /* ---------- V29.55 : gabarit « Cartographie nationale » (présentation CCIPC, diapositives 8, 16, 22) ----------
+     Grille de référence 720 × 405 pt, convertie dans le repère 1600 × 900 de la diapositive puis dans le cadre
+     de sécurité (.slide-safe, marge haute de 1 cm) : les positions finales retombent sur la grille.
+     Carte, total et classement lisent le même jeu de valeurs (state.map.values, déjà filtré). */
+  const MAPN_K = 1600 / 720;
+  const mapnS = () => (900 - SLIDE_TOP_MARGIN) / 900;
+  const mnX = pt => 800 + (pt * MAPN_K - 800) / mapnS();
+  const mnY = pt => (pt * MAPN_K - SLIDE_TOP_MARGIN) / mapnS();
+  const mnD = pt => pt * MAPN_K / mapnS();
+  const mnPx = v => `${(+v).toFixed(2)}px`;
+  const MAPN_SHADES = { 'Hauts-de-France':'#c6dfcd', 'Normandie':'#b5d6c0', 'Île-de-France':'#d3e7d9', 'Grand Est':'#d3e7d9', 'Bretagne':'#e4f0e7', 'Pays de la Loire':'#9fc9ae', 'Centre-Val de Loire':'#dcece1', 'Bourgogne-Franche-Comté':'#e7f2ea', 'Auvergne-Rhône-Alpes':'#edf5ef', 'Nouvelle-Aquitaine':'#acd0b8', 'Occitanie':'#b8d7c2', 'Provence-Alpes-Côte d’Azur':'#9fc9ae', 'Corse':'#d3e7d9' };
+  const MAPN_LABEL_BELOW = ['Centre-Val de Loire', 'Provence-Alpes-Côte d’Azur'];
+  function mapIsNational() { return !mapSelectedZoomRegion(); }
+  // « … par région » / « … par département » suivant le niveau affiché (casse conservée)
+  function mapLevelize(text) {
+    const word = state.map.level === 'region' ? 'région' : 'département';
+    return String(text || '').replace(/\bpar (r[ée]gions?|d[ée]partements?)\b/gi, m => { const w = 'par ' + word; return m === m.toUpperCase() ? w.toUpperCase() : w; });
+  }
+  function mapNationalRanking() {
+    const vals = state.map.values || {};
+    let rows;
+    if (state.map.level === 'region') { const t = mapRegionTotals(); rows = REGIONS.map(r => ({ name: r.name, value: Math.max(0, num(t[r.name])) })); }
+    else rows = Object.entries(vals).map(([code, v]) => ({ name: DEPARTMENTS.find(d => d.code === String(code).toUpperCase())?.name || String(code), value: Math.max(0, num(v)) }));
+    return rows.filter(r => r.value > 0).sort((a, b) => b.value - a.value || a.name.localeCompare(b.name, 'fr')).slice(0, 6);
+  }
+  // Lignes placées sous la diapositive dans l'export Google Slides (jamais imprimées ni dans les images).
+  function mapNationalNotes() {
+    const byRegion = state.map.level === 'region', out = [];
+    out.push(`Une pastille = le nombre ${state.map.unit === 'dwellings' ? 'de logements' : state.map.unit === 'buildings' ? 'de bâtiments' : 'd’opérations'} par ${byRegion ? 'région' : 'département'}.`);
+    const drom = ['971','972','973','974','976'].reduce((t, c) => t + Math.max(0, num(state.map.values?.[c])), 0);
+    if (drom > 0) { const fem = !state.map.unit || state.map.unit === 'operations'; out.push(`Outre-mer : ${frSmart(drom)} ${drom > 1 ? mapU(1) : mapU(0)} compté${fem ? 'e' : ''}${drom > 1 ? 's' : ''} dans le total, hors carte.`); }
+    if (dataRuntime.connected) {
+      const filtered = Math.max(0, num(state.map.dataConnectedCount)), missing = Math.max(0, num(state.map.dataUnmappedCount)), nm = Math.max(0, num(state.map.dataNoMetric));
+      out.push(state.map.unit && state.map.unit !== 'operations' ? `Opérations cartographiées : ${frSmart(state.map.dataMappedCount)} / ${frSmart(filtered)}.` : `Cartographiées : ${frSmart(mapTotal())} / ${frSmart(filtered)}.`);
+      if (missing > 0) out.push(`${frSmart(missing)} opération${missing > 1 ? 's' : ''} sans département reconnu.`);
+      if (nm > 0) out.push(`${frSmart(nm)} opération${nm > 1 ? 's' : ''} sans ${mapU(1)} renseigné${nm > 1 ? 's' : ''}.`);
+    }
+    return out;
+  }
+  function renderMapNationalSlide() {
+    const byRegion = state.map.level === 'region';
+    const box = (x, y, w, h) => `left:${mnPx(mnX(x))};top:${mnPx(mnY(y))};width:${mnPx(mnD(w))};height:${mnPx(mnD(h))}`;
+    const fs = pt => `font-size:${mnPx(mnD(pt))}`;
+    const rank = mapNationalRanking();
+    const total = insetOff('total') ? '' : `<div class="mapn-box mapn-total" style="${box(494, 95, 182, 47)}"><div class="mapn-total-label" style="${fs(7.4)};left:${mnPx(mnD(6))};top:${mnPx(mnD(4))}">TOTAL ${esc(mapU(2))}</div><div class="mapn-total-value" style="${fs(20.8)};left:${mnPx(mnD(6))};top:${mnPx(mnD(20))}">${frSmart(mapTotal())}</div></div>`;
+    const ranking = insetOff('idf') || !rank.length ? '' : `<div class="mapn-box mapn-rank" style="${box(494, 166, 182, 167)};border-radius:${mnPx(mnD(15))}"><div class="mapn-rank-title" style="${fs(9.1)};left:${mnPx(mnD(5.5))};right:${mnPx(mnD(8))};bottom:${mnPx(mnD(167 - 29.5))}">${byRegion ? 'RÉGIONS LES PLUS REPRÉSENTÉES' : 'DÉPARTEMENTS LES PLUS REPRÉSENTÉS'}</div>${rank.map((r, i) => `<div class="mapn-rank-row" style="left:${mnPx(mnD(5.5))};right:${mnPx(mnD(15))};top:${mnPx(mnD(49 + 17 * i))};height:${mnPx(mnD(13))}"><span class="mapn-rank-name" style="${fs(8.8)}">${i + 1}. ${esc(r.name)}</span><span class="mapn-rank-value" style="${fs(10.1)}">${frSmart(r.value)}</span></div>`).join('')}</div>`;
+    return `<div class="mapn" data-mapn-notes="${esc(mapNationalNotes().join('\n'))}">
+      <div class="mapn-head"><div class="mapn-bar" style="left:${mnPx(mnX(137))};top:${mnPx(mnY(33))};width:${mnPx(mnD(1.6))};height:${mnPx(mnD(29))}"></div><h1 class="mapn-title" style="left:${mnPx(mnX(146))};top:${mnPx(mnY(34))};${fs(15)}">${esc(mapLevelize(state.map.title))}</h1><p class="mapn-subtitle" style="left:${mnPx(mnX(146))};top:${mnPx(mnY(52))};${fs(9)}">${esc(mapLevelize(state.map.subtitle))}</p></div>
+      <div class="map-slide-canvas mapn-canvas">
+        <svg id="departmentMapSvg" class="department-map-svg" viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg" aria-label="Carte de France des opérations par ${byRegion ? 'région' : 'département'}"></svg>
+        <div id="mapSlideStatus" class="map-slide-status">Chargement du fond cartographique…</div>
+      </div>${total}${ranking}</div>`;
+  }
+
   function renderMapSlide() {
+    if (mapIsNational()) return renderMapNationalSlide();
     const byRegion = state.map.level === 'region';
     return `${head(state.map.title, state.map.subtitle, '', `Une bulle = le nombre ${state.map.unit==='dwellings'?'de logements':state.map.unit==='buildings'?'de bâtiments':'d’opérations'} ${state.map.unit&&state.map.unit!=='operations'?'renseignés':'renseignées'} par ${byRegion ? 'région' : 'département'}`)}
       <div class="map-slide-canvas">
@@ -5004,6 +5063,64 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if (status) status.style.display = 'none';
   }
 
+  // Carte nationale (gabarit V29.55) : teinte par région, limites départementales discrètes, pastilles
+  // proportionnelles (chiffre centré), noms au-dessus (ou au-dessous si la place manque), coupés sur 2 lignes.
+  function drawNationalMap(svg, status) {
+    resetTextScaleOnSlide();
+    svg.innerHTML = '';
+    const byRegion = state.map.level === 'region';
+    const forest = '#06402B', ink = '#1d2a26';
+    svg.appendChild(mapSvgEl('rect', { x:0, y:0, width:1600, height:900, fill:'#ffffff' }));
+    const features = mapGeoJSON.features.filter(f => isMetropolitanDepartment(mapFeatureCode(f)));
+    const wide = insetOff('total') && insetOff('idf');
+    const project = createMapProjector(features, wide ? { x:mnX(121), y:mnY(95), width:mnD(555), height:mnD(290) } : { x:mnX(121), y:mnY(106), width:mnD(278), height:mnD(273) });
+    const totals = byRegion ? mapRegionTotals() : null;
+    features.forEach(feature => {
+      const code = mapFeatureCode(feature), regionName = REGION_BY_DEPARTMENT[code] || '';
+      const has = byRegion ? num(totals[regionName]) > 0 : true;
+      const attrs = { d: mapGeometryPath(feature.geometry, project), fill: has ? (MAPN_SHADES[regionName] || '#e4f0e7') : '#f3f6f4', stroke:'#ffffff', 'stroke-opacity':0.6, 'stroke-width': mnD(0.45), 'stroke-linejoin':'round', 'fill-rule':'evenodd' };
+      if (dataRuntime.connected && byRegion && regionName) { attrs['data-data-region'] = regionName; attrs.class = 'data-map-clickable'; }
+      svg.appendChild(mapSvgEl('path', attrs));
+    });
+    // points : régions, ou départements (Île-de-France regroupée, ses départements étant trop petits à cette échelle)
+    const pts = [];
+    if (byRegion) REGIONS.filter(r => !r.overseas).forEach(r => { const v = Math.max(0, num(totals[r.name])); const fs = features.filter(f => r.departments.includes(mapFeatureCode(f))); if (v > 0 && fs.length) pts.push({ key:r.name, attr:'data-data-region', label:r.name, value:v, c:mapGroupCenter(fs, project) }); });
+    else {
+      features.forEach(f => { const code = mapFeatureCode(f); if (IDF_CODES.includes(code)) return; const v = Math.max(0, num(state.map.values?.[code])); if (v > 0) pts.push({ key:code, attr:'data-data-department', label:DEPARTMENTS.find(d => d.code === code)?.name || code, value:v, c:mapFeatureCenter(f, project) }); });
+      const idf = getIdfMapTotal(); if (idf > 0) pts.push({ key:'IDF', attr:'data-data-department', label:'Île-de-France', value:idf, c:mapGroupCenter(features.filter(f => IDF_CODES.includes(mapFeatureCode(f))), project) });
+    }
+    const maxV = Math.max(1, ...pts.map(p => p.value));
+    const nameSize = mnD(6.1), numSize = mnD(7.3), gap = mnD(2.2), lh = nameSize * 1.16;
+    const textW = (t, size, k) => [...String(t)].reduce((w, ch) => w + (ch === ' ' || ch === '\u202f' || ch === '\u00a0' ? 0.28 : /[0-9]/.test(ch) ? 0.556 : k), 0) * size;
+    pts.forEach(p => { p.txt = frSmart(p.value); p.r = Math.max(mnD(4.6 + 7.8 * Math.sqrt(p.value / maxV)), textW(p.txt, numSize, 0.6) / 2 + mnD(1.6)); });
+    // noms longs sur 2 lignes : coupure au trait d'union ou à l'espace le plus proche du milieu
+    const split = name => { const up = name.toUpperCase(); if (up.length <= 16) return [up]; let best = -1; for (let i = 1; i < up.length - 1; i++) if ((up[i] === '-' || up[i] === ' ') && (best < 0 || Math.abs(i - up.length / 2) < Math.abs(best - up.length / 2))) best = i; return best < 0 ? [up] : [up.slice(0, up[best] === '-' ? best + 1 : best).trim(), up.slice(best + 1).trim()]; };
+    const boxes = pts.map(p => ({ x0:p.c[0] - p.r, y0:p.c[1] - p.r, x1:p.c[0] + p.r, y1:p.c[1] + p.r }));
+    const hit = b => boxes.some(q => b.x0 < q.x1 && b.x1 > q.x0 && b.y0 < q.y1 && b.y1 > q.y0);
+    const labels = [];
+    [...pts].sort((a, b) => b.value - a.value).forEach((p, rankIdx) => {
+      const lines = split(p.label), w = Math.max(...lines.map(l => textW(l, nameSize, 0.68))), h = lines.length * lh;
+      const above = { x0:p.c[0] - w / 2, x1:p.c[0] + w / 2, y1:p.c[1] - p.r - gap, y0:p.c[1] - p.r - gap - h, top:p.c[1] - p.r - gap - h, cx:p.c[0] };
+      const below = { x0:p.c[0] - w / 2, x1:p.c[0] + w / 2, y0:p.c[1] + p.r + gap, y1:p.c[1] + p.r + gap + h, top:p.c[1] + p.r + gap, cx:p.c[0] };
+      const right = { x0:p.c[0] + p.r + gap, x1:p.c[0] + p.r + gap + w, y0:p.c[1] - h / 2, y1:p.c[1] + h / 2, top:p.c[1] - h / 2, cx:p.c[0] + p.r + gap + w / 2 };
+      const left = { x0:p.c[0] - p.r - gap - w, x1:p.c[0] - p.r - gap, y0:p.c[1] - h / 2, y1:p.c[1] + h / 2, top:p.c[1] - h / 2, cx:p.c[0] - p.r - gap - w / 2 };
+      const order = MAPN_LABEL_BELOW.includes(p.key) ? [below, above, right, left] : [above, below, right, left];
+      // toujours nommés : toutes les régions, l'Île-de-France et les 6 premiers départements
+      const pick = order.find(b => !hit(b)) || (byRegion || p.key === 'IDF' || rankIdx < 6 ? order[0] : null);
+      if (!pick) return;
+      boxes.push(pick); labels.push({ p, lines, top:pick.top, cx:pick.cx });
+    });
+    pts.forEach(p => {
+      const extra = dataRuntime.connected ? { [p.attr]:p.key, class:'data-map-clickable' } : {};
+      svg.appendChild(mapSvgEl('circle', { cx:p.c[0], cy:p.c[1], r:p.r, fill:forest, stroke:'#ffffff', 'stroke-width':mnD(0.9), ...extra }));
+      const t = mapAddText(svg, p.txt, p.c[0], p.c[1] + numSize * 0.36, { fill:'#ffffff', size:numSize, weight:700, anchor:'middle' });
+      if (dataRuntime.connected) { t.setAttribute(p.attr, p.key); t.setAttribute('class', 'data-map-clickable'); }
+    });
+    labels.forEach(({ p, lines, top, cx }) => lines.forEach((l, i) => { const t = mapAddText(svg, l, cx, top + i * lh + nameSize * 0.84, { fill:ink, size:nameSize, weight:700, anchor:'middle' }); if (dataRuntime.connected) { t.setAttribute(p.attr, p.key); t.setAttribute('class', 'data-map-clickable'); } }));
+    applyTextScaleToSlide();
+    if (status) status.style.display = 'none';
+  }
+
   function drawDepartmentMap() {
     resetTextScaleOnSlide();
     const svg = document.getElementById('departmentMapSvg');
@@ -5011,6 +5128,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if (!svg || !mapGeoJSON) return;
     const zoomRegion = mapSelectedZoomRegion();
     if (zoomRegion) { drawDepartmentRegionZoom(svg, status, zoomRegion); return; }
+    if (svg.closest('.mapn')) { drawNationalMap(svg, status); return; }
     svg.innerHTML = '';
     const forest = '#06402B';
     const pale = '#e7f1eb';
@@ -5087,6 +5205,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const svg = document.getElementById('departmentMapSvg');
     const status = document.getElementById('mapSlideStatus');
     if (!svg || !mapGeoJSON) return;
+    if (svg.closest('.mapn')) { drawNationalMap(svg, status); return; }
     svg.innerHTML = '';
 
     const forest = '#06402B';
@@ -7202,12 +7321,12 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       tunnelIcons.forEach((img,i)=>{ const x=px0+i*(pw+gap)+pw-88;ctx.drawImage(img,x,py+31,46,46); });
       phases.forEach((p,i)=>{ cwrap(ctx,p.desc,130+i*345,344,295,14,500,EXPORT_TEXT,1.2,2); });
       ctx.save();ctx.strokeStyle=EXPORT_GREEN;ctx.lineWidth=4;ctx.setLineDash([4,8]);ctx.beginPath();ctx.moveTo(70,456);ctx.lineTo(1530,456);ctx.stroke();ctx.restore();
-      const colors=[['#d9effe','#123f6a','#88bfe6'],['#e5f2fb','#123f6a','#9bc7e6'],['#408b2e','#ffffff','#16864f'],['#0d6a3f','#ffffff','#16864f'],['#b9f4d1',EXPORT_GREEN,'#16864f'],['#b9f4d1',EXPORT_GREEN,'#16864f']];
       const count=state.tunnel.statuses.length, areaLeft=72, areaRight=1528, colW=(areaRight-areaLeft)/count;
       state.tunnel.statuses.forEach((item,i)=>{
-        const cx=areaLeft+colW*(i+.5), cy=540, cfg=colors[i]||colors[2];
-        ctx.fillStyle=cfg[0];ctx.strokeStyle=cfg[2];ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(cx,cy,56,0,Math.PI*2);ctx.fill();ctx.stroke();
-        ct(ctx,`${frSmart(item.value)}${item.key==='compliant'?'*':''}`,cx,cy+2,34,900,cfg[1],'center','middle');
+        const cx=areaLeft+colW*(i+.5), cy=540, cfg=TUNNEL_PALETTE[item.key]||TUNNEL_PALETTE_DEFAULT;
+        ctx.fillStyle=cfg.fill;ctx.strokeStyle=cfg.line;ctx.lineWidth=TUNNEL_LINE_PX;ctx.beginPath();ctx.arc(cx,cy,56,0,Math.PI*2);ctx.fill();ctx.stroke();
+        const num=frSmart(item.value);ct(ctx,num,cx,cy+2,34,900,cfg.text,'center','middle');
+        if(item.key==='compliant'){ctx.save();ctx.font='900 34px Arial';const nw=ctx.measureText(num).width;ctx.restore();ct(ctx,'*',cx+nw/2+1,cy-12,18,900,cfg.text,'left','middle');}
         cwrap(ctx,item.label,cx,610,colW-24,12,800,EXPORT_TEXT,1.15,3,'center');
         cr(ctx,cx-colW/2+10,666,colW-20,48,8,'#f4f8f5','#bed6c8',1);ct(ctx,`${fr(tunnelPercent(item.value),1)} %`,cx,690,19,900,EXPORT_GREEN,'center','middle');
         if(item.key==='compliant') ct(ctx,`* dont ${frSmart(state.tunnel.sold)} soldés`,cx,733,10,500,'#526c62','center');
@@ -7474,6 +7593,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       if (tabType(activeTab) === 'map') drawDepartmentMap();
     }
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    if (slide.querySelector('.mapn')) return html2CanvasSlidePngBlob(); // V29.55 : image = rendu de l'aperçu (même DOM)
     const svg = document.getElementById('departmentMapSvg');
     if (!svg) throw new Error('Carte non disponible.');
     const source = new XMLSerializer().serializeToString(svg);

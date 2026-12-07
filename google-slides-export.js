@@ -86,7 +86,7 @@
     const data=await loadToDataUrl(url);
     if(data)try{slide.addImage({data,...box})}catch(err){console.warn('Image PPTX omise:',err)}
   }
-  function addRectangle(slide,r,cs,fullSlide) {
+  function addRectangle(slide,r,cs,fullSlide,el) {
     if(!inside(r))return;
     const bg=rgb(cs.backgroundColor),lineColor=rgb(cs.borderTopColor);
     const border=Number.parseFloat(cs.borderTopWidth)||0;
@@ -100,7 +100,7 @@
     slide.addShape(shp,{
       ...box,
       rectRadius:px(Math.min(corner,Math.min(r.w,r.h)/2)),
-      line: {color:lineColor||bg||'FFFFFF',width:border>0?Math.min(2,border*.55):0,transparency:border?0:100},
+      line: {color:lineColor||bg||'FFFFFF',width:border>0?(el&&el.dataset&&el.dataset.linePt?Number(el.dataset.linePt):Math.min(2,border*.55)):0,transparency:border?0:100},
       fill: {color:bg||'FFFFFF',transparency:bg?0:100},
       rotate:0
     });
@@ -338,7 +338,7 @@
       }
       const cs=getComputedStyle(el);
       if(!['script','style','defs','clipPath','template','input','button','select','textarea'].includes(tag)){
-        addRectangle(pptxSlide,r,cs,el===root);
+        addRectangle(pptxSlide,r,cs,el===root,el);
         if(cs.backgroundImage && /^linear-gradient\(/i.test(cs.backgroundImage))addCssGradient(pptxSlide,r,cs);
         if(cs.backgroundImage&&cs.backgroundImage!=='none'){
           const match=cs.backgroundImage.match(/^url\(["']?(.*?)["']?\)$/);
@@ -386,11 +386,18 @@
       const root=options.root||page.root;
       const r=root.getBoundingClientRect();
       if(r.width<5||r.height<5)throw Error('Slide non visible. Vérifie le mode présentation et réessaie.');
-      await engine.addSlideFromElement(pptx,root,{
+      const added=await engine.addSlideFromElement(pptx,root,{
         imageOverrides:VECTOR_LOGOS,
         ignoreSelector:'.cover-logo-placeholder,[data-cover-placeholder]',
         notes:options.getSpeakerNotes?.(page)
       });
+      // V29.55 : carte nationale — sources et périmètre sous la diapositive (grille 720 × 405 pt : x = 42, y = 421)
+      const mapn=root.querySelector('.mapn');
+      if(mapn&&added&&added.slide){
+        const per=root.querySelector('.slide-perimeter-line');
+        const lines=[per?(per.getAttribute('title')||per.textContent||'').trim():'',...String(mapn.dataset.mapnNotes||'').split('\n')].filter(Boolean);
+        if(lines.length){const k=13.333/720;added.slide.addText([{text:'Sources et périmètre',options:{bold:true,breakLine:true}},...lines.map((t,i)=>({text:t,options:{breakLine:i<lines.length-1}}))],{x:42*k,y:421*k,w:(720-84)*k,h:Math.max(0.5,(lines.length+1)*0.2),fontFace:'Arial',fontSize:9,color:'5D706A',valign:'top',margin:0,fit:'none'});}
+      }
       if(options.onProgress)options.onProgress(i+1,pages.length);
     }
     await engine.save(pptx,options.filename||'Obslide_Google_Slides_editable.pptx');
