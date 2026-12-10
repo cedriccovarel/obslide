@@ -745,10 +745,14 @@
               // Un « mot » coupé sur plusieurs lignes (césure, mot trop long) : un morceau par ligne.
               const pieces = rects.length > 1 ? this.splitWordByLines(child, m.index, m[0], rects) : [{ text: m[0], rect: rects[0] }];
               let offset = m.index;
+              // V29.56 : lien interne (sommaire → diapositive n), seulement si la diapositive existe dans l'export.
+              const linkEl = parent.closest('[data-pptx-slide-link]'), linkTo = linkEl ? parseInt(linkEl.getAttribute('data-pptx-slide-link'), 10) : 0;
+              const wordStyle = this.runStyle(pcs, scale, inheritedOpacity, color);
+              if (linkTo > 0 && (!this.opts.slideCount || linkTo <= this.opts.slideCount)) wordStyle.hyperlink = { slide: linkTo, tooltip: 'Aller à la diapositive ' + linkTo };
               pieces.forEach((p, i) => { words.push({
                 text: applyTextTransform(p.text, pcs.textTransform), raw: p.text, node: child, start: offset,
                 rect: this.rel(p.rect), space: i === 0 ? pendingSpace : false,
-                style: this.runStyle(pcs, scale, inheritedOpacity, color), fontPx: px(pcs.fontSize) * scale,
+                style: wordStyle, fontPx: px(pcs.fontSize) * scale,
                 el: parent, transform: pcs.textTransform
               }); offset += p.text.length; });
               pendingSpace = false;
@@ -1176,5 +1180,5 @@
     return blob;
   }
 
-  global.ObslidePptx = { version: '1.1.0', createPresentation, addSlideFromElement, finalize, save, _internals: { parseColor, gradientLayerSvg, nativeGradientXml, clipPathD, splitTopLevel } };
+  global.ObslidePptx = { version: '1.2.0', createPresentation, addSlideFromElement, finalize, save, _internals: { parseColor, gradientLayerSvg, nativeGradientXml, clipPathD, splitTopLevel } };
 })(window);

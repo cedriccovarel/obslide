@@ -267,7 +267,7 @@ button { cursor: pointer; }
 
 .slide * { box-sizing: border-box; }
 /* V29.11 : marge de 1 cm en haut (voir frameSlide) ; le bloc garde son repère 1600 × 900 pour les positions absolues. */
-.slide-safe { position: absolute; left: 0; top: 0; width: 1600px; height: 900px; transform-origin: 50% 0; transform: translateY(var(--slide-safe-top)) scale(var(--slide-safe-scale)); }
+.slide-safe { position: absolute; left: 0; top: 0; width: 1600px; height: 900px; transform-origin: 0 0; transform: translate(var(--slide-safe-left, 0px), var(--slide-safe-top)) scale(var(--slide-safe-scale)); }
 .slide h1, .slide h2, .slide h3, .slide p { margin: 0; }
 .slide .s-head {
   position: absolute;
@@ -2323,3 +2323,46 @@ details.slide-scope-strip[open]>summary{margin-bottom:4px}
 .slide .mapn-rank-value{color:#06402B;flex:0 0 auto}
 /* sources et périmètre : sous la diapositive dans Google Slides uniquement (ni aperçu imprimé, ni images) */
 .slide-safe:has(.mapn) .slide-perimeter-line{display:none!important}
+
+
+/* ===== V29.56 · charte CCIPC (960 × 540 pt = 1600 × 900 px ; 1 pt = 5/3 px) ===== */
+.slide .ch-band{position:absolute;left:1541.5px;top:0;width:58.5px;height:900px;background:#167C53;z-index:40;pointer-events:none}
+.slide .ch-picto{position:absolute;left:13.3px;top:32.2px;width:33.3px;height:23.2px;display:block}
+.slide .ch-page{position:absolute;left:0;top:831.7px;width:58.5px;height:50px;display:flex;align-items:center;justify-content:center;color:#fff;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;font-weight:700;font-size:18.3px;line-height:1}
+/* titres de contenu : 20 pt à l'export (35,2 px dans la zone utile réduite à 0,9475) */
+.slide .s-title-line{display:none}
+.slide .s-title-wrap{max-width:calc(100% - 218px)}
+.slide .s-title{max-width:none;flex:1;min-width:0}
+.slide .s-title h1{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;font-weight:700;color:#191818;font-size:35.2px;line-height:1.12;letter-spacing:0;overflow:visible;text-overflow:clip}
+.slide .s-title p{margin-top:6px;white-space:normal;overflow:visible;text-overflow:clip;color:#167C53;line-height:1.2}
+.slide .s-title .s-note{margin-top:4px;line-height:1.2}
+.global-slide-branding-badge{white-space:nowrap}
+/* couverture : 1 pt = 1,6667 px — bandeau 960 × 218 pt, titre à (36,3 ; 370,4) pt, logo client à x = 636,8 pt */
+.cover-slide{background:#FCFAFB}
+.cover-slide .cover-banner{width:1600px;height:363.3px;object-fit:cover;object-position:center}
+.cover-slide .cover-texts{position:absolute;left:60.5px;top:617.3px;width:960px;display:flex;flex-direction:column;gap:10px;z-index:2}
+.cover-slide .cover-title{margin:0;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;font-weight:700;font-size:66.7px;line-height:1.12;color:#191818;letter-spacing:0;overflow:visible}
+.cover-slide .cover-date-text{position:static;width:auto;min-height:0;display:block;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;font-weight:400;font-size:36.7px;line-height:1.2;color:#167C53}
+.cover-slide .cover-client-logo{left:1061.3px;top:617.3px;width:450px;height:183px;object-position:left top}
+.cover-slide .cover-logo-placeholder{left:1061.3px;top:617.3px;width:440px;height:170px}
+/* intercalaire : fond vert, logo blanc (847,8 ; 24,1 pt ; 91,6 × 76 pt), titre blanc 40 pt en bas à gauche */
+.section-slide{background:#167C53!important}
+.section-layout{position:absolute;inset:0;width:1600px;height:900px;background:#167C53}
+.section-layout .section-logo{position:absolute;left:1413px;top:40.2px;width:152.7px;height:126.7px;object-fit:contain}
+.section-layout .section-title{position:absolute;left:60.5px;bottom:62px;width:1388px;margin:0;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;font-weight:700;font-size:66.7px;line-height:1.18;color:#fff;letter-spacing:0}
+.section-layout .section-page{position:absolute;left:1541.5px;top:831.7px;width:58.5px;height:50px;display:flex;align-items:center;justify-content:center;color:#fff;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;font-weight:700;font-size:18.3px}
+/* sommaire : titre (33,3 ; 27,2 pt), lignes de 41 pt au pas de 61,5 pt, numéros de page à x = 761,6 pt */
+.toc-layout{position:absolute;inset:0;width:1600px;height:900px}
+.toc-layout .toc-title{position:absolute;left:55px;top:40px;margin:0;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;font-weight:700;font-size:35.2px;line-height:1.12;color:#191818}
+.toc-layout .toc-list{position:absolute;left:55px;top:150px;width:1380px;margin:0;padding:0;list-style:none}
+.toc-layout .toc-item{display:flex;align-items:center;justify-content:space-between;gap:30px;height:var(--toc-pitch);border-bottom:1px solid #d9e6df;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;font-size:var(--toc-size);color:#191818;cursor:pointer}
+.toc-layout .toc-item.is-annexe .toc-label{color:#4f6b62}
+.toc-layout .toc-label{font-weight:500;min-width:0;overflow-wrap:break-word;line-height:1.15}
+.toc-layout .toc-page{flex:0 0 auto;font-weight:700;color:#167C53;white-space:nowrap}
+.toc-layout .toc-empty{position:absolute;left:55px;top:170px;width:1200px;font-size:24px;color:#4f6b62}
+/* carte nationale : même charte de titre (20 pt, Helvetica Neue gras #191818, sans barre) */
+.slide .mapn-bar{display:none}
+.slide .mapn-title{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;font-weight:700;color:#191818}
+.slide .mapn-subtitle{color:#167C53}
+.global-slide-branding-badge{top:2px}
+.chart-table-slide h1{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;font-weight:700;font-size:35.2px;color:#191818}

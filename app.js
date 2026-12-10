@@ -117,9 +117,13 @@ const MAP_GEOJSON_URLS = [
 
   const defaults = {
     cover: {
+      title: 'Observatoire du bâtiment durable', // V29.56 : titre principal (charte CCIPC)
       dateText: 'Septembre 2026',
       logoDataUrl: ''
     },
+    // V29.56 : sommaire (liste des intercalaires, numéros de page, liens dans le PPTX) et intercalaires (chapitre / annexes)
+    toc: { title: 'SOMMAIRE', showAnnexes: true },
+    section: { title: 'Titre du chapitre', kind: 'chapitre' },
     labels: {
       title: 'LABELS & PERFORMANCES LES PLUS OBSERVÉS',
       subtitle: 'Lecture synthétique des occurrences et rappel des principales mentions',
@@ -506,6 +510,8 @@ const MAP_GEOJSON_URLS = [
   // est dupliquée plusieurs fois dans la présentation.
   const TEMPLATE_CATALOG = [
     {type:'cover', label:'Couverture'},
+    {type:'toc', label:'Sommaire'},
+    {type:'section', label:'Intercalaire (chapitre ou annexes)'},
     {type:'evolution', label:'Évolution des opérations'},
     {type:'map', label:'Cartographie départements'},
     {type:'nexityMap', label:'Nexity - Directions régionales'},
@@ -546,7 +552,7 @@ const MAP_GEOJSON_URLS = [
 
   const focused = window.OBSFocusedSlides;
   const legacyGroups = {
-    cover: 'Présentation', blank: 'Présentation', bilanSummary: 'Bilan Excel et qualité', bilanQuality: 'Bilan Excel et qualité',
+    cover: 'Présentation', blank: 'Présentation', toc: 'Présentation', section: 'Présentation', bilanSummary: 'Bilan Excel et qualité', bilanQuality: 'Bilan Excel et qualité',
     evolution: 'Activité et annulations', abandonRate: 'Activité et annulations', tunnel: 'Activité et annulations',
     map: 'Territoires', socialZoning: 'Territoires', cityList: 'Territoires', communeMap: 'Territoires',
     nexityMap: 'Nexity', nexityPodium: 'Nexity', carbonDistribution: 'Carbone', carbon: 'Carbone',
@@ -3164,12 +3170,31 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       return;
     }
     controls.innerHTML = ''; // V29.43 : slides sans réglages propres (ex. zonage social) — ne plus garder ceux de la slide précédente
+    if (tabType(activeTab) === 'section') {
+      controls.innerHTML = `
+        <div class="control-section">
+          <h3>Intercalaire</h3>
+          <p class="help">Charte CCIPC : fond vert, logo blanc, titre blanc en bas à gauche. Le sommaire reprend ce titre et son numéro de page.</p>
+          ${field('Titre', 'section.title', 'text')}
+          ${selectField('Séparation', 'section.kind', [{value:'chapitre',label:'Chapitre'},{value:'annexe',label:'Annexes'}])}
+        </div>`;
+    }
+    if (tabType(activeTab) === 'toc') {
+      controls.innerHTML = `
+        <div class="control-section">
+          <h3>Sommaire</h3>
+          <p class="help">Liste automatique des intercalaires, dans l'ordre de la présentation, avec leur numéro de page. Dans le PPTX exporté (toutes les slides), chaque ligne renvoie à son intercalaire.</p>
+          ${field('Titre', 'toc.title', 'text')}
+          ${toggleField('Inclure les intercalaires « Annexes »', 'toc.showAnnexes')}
+        </div>`;
+    }
     if (tabType(activeTab) === 'cover') {
       controls.innerHTML = `
         <div class="control-section">
           <h3>Couverture</h3>
-          <p class="help">La mise en page reprend le modèle fourni. Le logo client et la date restent modifiables.</p>
-          ${field('Date / période', 'cover.dateText', 'text')}
+          <p class="help">Charte CCIPC : bandeau photo, titre noir (Helvetica Neue gras 40 pt), sous-titre vert (22 pt). Le logo client reste modifiable.</p>
+          ${field('Titre principal', 'cover.title', 'text')}
+          ${field('Sous-titre (date / période)', 'cover.dateText', 'text')}
         </div>
         <div class="control-section">
           <h3>Logo / image client</h3>
@@ -3421,6 +3446,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   function renderSlide() {
     if (isBlankTab(activeTab)) slide.innerHTML = renderBlankSlide();
     if (tabType(activeTab) === 'cover') slide.innerHTML = renderCoverSlide();
+    if (tabType(activeTab) === 'section') slide.innerHTML = renderSectionSlide();
+    if (tabType(activeTab) === 'toc') slide.innerHTML = renderTocSlide();
     if (tabType(activeTab) === 'labels') slide.innerHTML = renderLabelsSlide();
     if (tabType(activeTab) === 'equipments') slide.innerHTML = renderEquipmentSlide();
     if (tabType(activeTab) === 'envelope') slide.innerHTML = renderEnvelopeSlide();
@@ -3451,11 +3478,15 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if (fromBilan) slide.innerHTML = bilan.html(tabType(activeTab), state[tabType(activeTab)], bilanBookFor(tabType(activeTab)), { esc, head, contracts: dataRuntime.connected ? (() => { try { return cancelCounts(dataPerimeter(state[tabType(activeTab)]).ops); } catch { return null; } })() : null });
     dataRenderSlideFilterToolbar();
     // V29.10 : la couverture n'a ni logo ni mention « Confidentiel » (le bandeau porte déjà le logo).
-    if (!isFocused && !['cover','nexityMap','nexityPodium','carbonDistribution','requirements','chartTable'].includes(tabType(activeTab))) slide.innerHTML += renderGlobalSlideBranding(true);
+    if (!isFocused && !['cover','section','toc','nexityMap','nexityPodium','carbonDistribution','requirements','chartTable'].includes(tabType(activeTab))) slide.innerHTML += renderGlobalSlideBranding(true);
     try { const pl = renderPerimeterLine(type, state[type]); if (pl) slide.innerHTML += pl; } catch (err) { console.warn('Obslide : ligne de périmètre', err); }
+    if (['nexityMap','nexityPodium','carbonDistribution','requirements'].includes(type)) charteSvgTitles();
     if (type === 'chartTable') ctFit();
+    if (type === 'cover') fitCoverTitle();
     const slideClasses = {
       cover: 'cover-slide',
+      section: 'section-slide',
+      toc: 'toc-slide',
       labels: 'labels-slide',
       equipments: 'equipment-slide',
       envelope: 'envelope-slide',
@@ -3508,15 +3539,50 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   // V29.10 : marge de 1 cm (V29.11) en haut de chaque slide (sauf la couverture) pour l'export Google Slides. Le contenu est
   // réduit d'un bloc (13,333 × 7,5 po : 1 cm = 47,25 px sur 900) ; l'export mesure les positions et tailles réelles.
   const SLIDE_TOP_MARGIN = 47.25;
+  /* V29.56 : charte CCIPC — repère commun aux deux exports : diapositive 960 × 540 pt = 1600 × 900 px (1 pt = 5/3 px),
+     soit 13⅓ × 7½ po (12 192 000 × 6 858 000 EMU). Pages de contenu : bandeau vert #167C53 de 35,1 pt à droite
+     (x = 924,9 pt), pictogramme blanc en haut du bandeau, numéro de page blanc en bas du bandeau. La zone utile
+     (.slide-safe) garde son échelle (polices et réglages de lisibilité inchangés) et se cale à gauche du bandeau :
+     x = 12 px … 1 528 px (7,2 … 916,8 pt), soit 8 pt d'écart avec le bandeau. */
+  const CH = { PX: 5 / 3, BAND_X: 924.9, BAND_W: 35.1, GREEN: '#167C53', INK: '#191818', BG: '#FCFAFB',
+    FONT: '"Helvetica Neue", Helvetica, Arial, sans-serif', SAFE_LEFT: 12 };
+  const SLIDE_SAFE_SCALE = (900 - SLIDE_TOP_MARGIN) / 900;
+  const CH_FULL_BLEED = ['cover', 'section'];
+  function slidePageNumber(tabId = activeTab) { const i = (state.presentation.order || []).indexOf(tabId); return i < 0 ? '' : String(i + 1); }
+  function renderCharteBand(tabId = activeTab) {
+    return `<div class="ch-band" aria-hidden="true"><img class="ch-picto" src="assets/prestaterre_picto_white.svg" alt=""><div class="ch-page">${esc(slidePageNumber(tabId))}</div></div>`;
+  }
   function frameSlide() {
-    if (!slide || tabType(activeTab) === 'cover' || slide.firstElementChild?.classList.contains('slide-safe')) return;
+    if (!slide || CH_FULL_BLEED.includes(tabType(activeTab)) || slide.firstElementChild?.classList.contains('slide-safe')) return;
     const safe = document.createElement('div');
     safe.className = 'slide-safe';
-    safe.style.setProperty('--slide-safe-scale', String((900 - SLIDE_TOP_MARGIN) / 900));
+    safe.style.setProperty('--slide-safe-scale', String(SLIDE_SAFE_SCALE));
     safe.style.setProperty('--slide-safe-top', `${SLIDE_TOP_MARGIN}px`);
+    safe.style.setProperty('--slide-safe-left', `${CH.SAFE_LEFT}px`);
     while (slide.firstChild) safe.appendChild(slide.firstChild);
     slide.appendChild(safe);
+    slide.insertAdjacentHTML('beforeend', renderCharteBand());
     relaxLineHeights(safe);
+    fitSlideTitles(safe);
+  }
+  /* V29.56 : titres de contenu (Helvetica Neue gras, #191818, 20 pt à l'export). Un titre trop long prend d'abord
+     toute la largeur libre de l'en-tête (jusqu'à l'encart d'aide ou au bord de la zone utile), puis sa taille est
+     réduite localement par pas de 0,5 px jusqu'à 17 pt ; au-delà il passe sur deux lignes. Sous-titre et précisions
+     de périmètre gardent chacun leur ligne. */
+  function fitSlideTitles(root) {
+    root.querySelectorAll('.s-head').forEach(headEl => {
+      const h1 = headEl.querySelector('.s-title h1'), wrapEl = headEl.querySelector('.s-title-wrap'); if (!h1 || !wrapEl) return;
+      const tip = headEl.querySelector('.tip');
+      const headBox = headEl.getBoundingClientRect(), k = headBox.width / headEl.offsetWidth || 1;
+      const left = wrapEl.getBoundingClientRect().left;
+      const right = tip ? tip.getBoundingClientRect().left - 24 * k : headBox.right;
+      const avail = Math.max(200, (right - left) / k);
+      wrapEl.style.maxWidth = avail + 'px';
+      const base = parseFloat(getComputedStyle(h1).fontSize), min = 17 * CH.PX / SLIDE_SAFE_SCALE;
+      let size = base; h1.style.whiteSpace = 'nowrap';
+      while (h1.scrollWidth > h1.clientWidth + 1 && size > min) { size -= 0.5; h1.style.fontSize = size + 'px'; }
+      if (h1.scrollWidth > h1.clientWidth + 1) h1.style.whiteSpace = 'normal';
+    });
   }
   // V29.10 : un texte sur plusieurs lignes garde au moins 1,25 d'interligne (lisibilité, repris tel quel par l'export).
   function relaxLineHeights(root) {
@@ -3893,13 +3959,74 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       </div>`;
   }
 
+  // V29.56 : couverture CCIPC — fond #FCFAFB, bandeau photo 960 × 218 pt (logo Prestaterre en haut à droite, dans le
+  // bandeau), titre noir Helvetica Neue gras 40 pt à x = 36,3 pt / y = 370,4 pt, sous-titre vert #167C53 22 pt dessous ;
+  // logo client facultatif à droite (x = 636,8 pt), à la place de la signature du modèle.
   function renderCoverSlide() {
     const logoSrc = state.cover.logoDataUrl || '';
+    const title = state.cover.title ?? defaults.cover.title;
     return `<div class="cover-layout">
       <img class="cover-banner" src="assets/cover_banner.png" alt="Bandeau de couverture Prestaterre Certifications">
       ${logoSrc ? `<img class="cover-client-logo" src="${esc(logoSrc)}" alt="Logo client">` : `<button class="cover-logo-placeholder" type="button" data-cover-placeholder="1" title="Ajouter une image ou un logo"><span>+</span><b>Ajouter une image / un logo</b></button>`}
-      <div class="cover-date-text">${esc(state.cover.dateText || '')}</div>
+      <div class="cover-texts">${title ? `<h1 class="cover-title">${esc(title)}</h1>` : ''}<div class="cover-date-text">${esc(state.cover.dateText || '')}</div></div>
     </div>`;
+  }
+  // V29.56 : intercalaire CCIPC — fond vert #167C53, logo blanc en haut à droite (847,8 ; 24,1 pt, 91,6 × 76 pt),
+  // titre blanc Helvetica Neue gras 40 pt en bas à gauche (x = 36,3 pt, dernière ligne calée sur y ≈ 503 pt),
+  // numéro de page blanc à l'emplacement de celui des pages de contenu.
+  function sectionTitleOf(tabId) {
+    const m = state.presentation.instanceData?.[tabId] || (tabId === activeTab ? state.section : null) || {};
+    return String(m.title ?? '').trim() || (m.kind === 'annexe' ? 'Annexes' : 'Chapitre');
+  }
+  function renderSectionSlide() {
+    const m = state.section || defaults.section;
+    const title = String(m.title ?? '').trim() || (m.kind === 'annexe' ? 'Annexes' : '');
+    return `<div class="section-layout">
+      <img class="section-logo" src="assets/prestaterre_logo_white_traced.svg" alt="Prestaterre Certifications">
+      <h1 class="section-title">${esc(title)}</h1>
+      <div class="section-page">${esc(slidePageNumber())}</div>
+    </div>`;
+  }
+  // V29.56 : sommaire — une ligne par intercalaire (dans l'ordre de la présentation) avec son numéro de page ;
+  // chaque ligne est un lien vers l'intercalaire dans le PPTX exporté (data-pptx-slide-link).
+  function tocEntries() {
+    const m = state.toc || defaults.toc;
+    return (state.presentation.order || []).filter(id => tabType(id) === 'section').map(id => {
+      const d = id === activeTab ? state.section : (state.presentation.instanceData?.[id] || {});
+      return { id, kind: d?.kind === 'annexe' ? 'annexe' : 'chapitre', title: sectionTitleOf(id), page: slidePageNumber(id) };
+    }).filter(e => m.showAnnexes !== false || e.kind !== 'annexe');
+  }
+  function renderTocSlide() {
+    const m = state.toc || defaults.toc;
+    const items = tocEntries();
+    // contenus denses : pas et taille réduits pour garder toutes les lignes dans la diapositive (20 pt → 13 pt)
+    const avail = 900 - 180 - 70, pitch = Math.min(102.5, avail / Math.max(1, items.length)), size = Math.max(21.7, Math.min(33.3, pitch * 0.42));
+    return `<div class="toc-layout" style="--toc-pitch:${pitch.toFixed(1)}px;--toc-size:${size.toFixed(1)}px">
+      <h1 class="toc-title">${esc(m.title || 'SOMMAIRE')}</h1>
+      ${items.length ? `<ol class="toc-list">${items.map(e => `<li class="toc-item${e.kind === 'annexe' ? ' is-annexe' : ''}" data-toc-go="${esc(e.id)}" data-pptx-slide-link="${esc(e.page)}"><span class="toc-label">${esc(e.title)}</span><span class="toc-page">p. ${esc(e.page)}</span></li>`).join('')}</ol>`
+        : `<p class="toc-empty">Ajoutez des intercalaires (« ＋ Ajouter des slides » → Intercalaire) : le sommaire les liste automatiquement avec leur numéro de page.</p>`}
+    </div>`;
+  }
+  // V29.56 : titres dessinés en SVG par les modules (Nexity, jauges carbone, exigences) : grand texte du haut de la
+  // diapositive (y < 120, corps ≥ 28 px) → Helvetica Neue gras #191818, 20 pt à l'export (35,2 px). Un titre qui
+  // dépasserait sa largeur d'origine (mesurée avant changement) garde la taille qui tient.
+  function charteSvgTitles() {
+    const svg = slide.querySelector('svg'); if (!svg) return;
+    svg.querySelectorAll('text').forEach(el => {
+      const y = parseFloat(el.getAttribute('y')), size = parseFloat(el.getAttribute('font-size'));
+      if (!(y < 120) || !(size >= 28) || el.closest('defs')) return;
+      let w0 = 0; try { w0 = el.getComputedTextLength(); } catch {}
+      el.setAttribute('font-family', "'Helvetica Neue', Helvetica, Arial, sans-serif"); el.setAttribute('font-weight', '700'); el.setAttribute('fill', '#191818');
+      let fs = 35.2; el.setAttribute('font-size', String(fs));
+      try { const lim = Math.max(w0, 1) * 1.02; while (w0 && el.getComputedTextLength() > lim && fs > 29.9) { fs -= 0.5; el.setAttribute('font-size', String(fs)); } } catch {}
+    });
+  }
+  // Titre de couverture trop long : taille réduite jusqu'à 30 pt, puis deux lignes.
+  function fitCoverTitle() {
+    const t = slide.querySelector('.cover-title'); if (!t) return;
+    let size = 40 * CH.PX; t.style.fontSize = size + 'px'; t.style.whiteSpace = 'nowrap';
+    while (t.scrollWidth > t.clientWidth + 1 && size > 30 * CH.PX) { size -= 1; t.style.fontSize = size + 'px'; }
+    if (t.scrollWidth > t.clientWidth + 1) t.style.whiteSpace = 'normal';
   }
 
   function renderBlankSlide() {
@@ -4607,7 +4734,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
      Carte, total et classement lisent le même jeu de valeurs (state.map.values, déjà filtré). */
   const MAPN_K = 1600 / 720;
   const mapnS = () => (900 - SLIDE_TOP_MARGIN) / 900;
-  const mnX = pt => 800 + (pt * MAPN_K - 800) / mapnS();
+  const mnX = pt => (pt * MAPN_K - CH.SAFE_LEFT) / mapnS(); // V29.56 : zone utile calée à gauche (origine 0 0, x = 12 px)
   const mnY = pt => (pt * MAPN_K - SLIDE_TOP_MARGIN) / mapnS();
   const mnD = pt => pt * MAPN_K / mapnS();
   const mnPx = v => `${(+v).toFixed(2)}px`;
@@ -6488,6 +6615,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   }, true);
 
 
+  // V29.56 : sommaire — clic sur une ligne dans l'aperçu : ouvre l'intercalaire correspondant.
+  slide.addEventListener('click', e => { const go = e.target.closest('[data-toc-go]'); if (go && state.presentation.order.includes(go.dataset.tocGo)) { saveTabData(activeTab); activateTab(go.dataset.tocGo, { scroll: false }); } });
   slide.addEventListener('click', e => {
     const placeholder = e.target.closest('[data-cover-placeholder]');
     if (placeholder) {
@@ -8278,6 +8407,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
           title:'Observatoire du bâtiment durable — Prestaterre',
           root:slide,
           logoData:GLOBAL_SLIDE_LOGO_DATA_URL,
+          slideLinks:!onlyActive,
           getSpeakerNotes:tabId=>speakerNotes[tabId],
           renderPage:async tabId=>{
             activeTab=tabId;
@@ -8346,7 +8476,11 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
       setTab(name){ const tab=tabs.find(t=>t.dataset.tab===name); if(!tab) throw new Error('Onglet inconnu'); activateTab(name, { scroll:false }); return name; },
       async png(){ return reliableSlidePngBlob(); },
       async workbookPdf(){ return exportWorkbookPdfBlob(); },
-      tabs(){ return tabs.map(t=>t.dataset.tab); }
+      tabs(){ return tabs.map(t=>t.dataset.tab); },
+      // V29.56 (local uniquement) : bancs de test — état, ordre des slides, modèle d'une slide
+      state(){ return state; },
+      order(ids){ saveTabData(activeTab); state.presentation.order=ids.slice(); renderTabsNav(); activateTab(ids[0],{scroll:false}); saveState(); return state.presentation.order; },
+      setModel(tabId,patch){ saveTabData(activeTab); state.presentation.instanceData ||= {}; const t=tabType(tabId); state.presentation.instanceData[tabId]=deepMerge(clone(state.presentation.instanceData[tabId]||defaults[t]||{}),patch); if(tabId===activeTab) loadTabData(activeTab); renderTabsNav(); renderSlide(); renderControls(); saveState(); return state.presentation.instanceData[tabId]; }
     };
   }
 

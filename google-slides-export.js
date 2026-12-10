@@ -389,6 +389,7 @@
       const added=await engine.addSlideFromElement(pptx,root,{
         imageOverrides:VECTOR_LOGOS,
         ignoreSelector:'.cover-logo-placeholder,[data-cover-placeholder]',
+        slideCount:options.slideLinks===false?-1:pages.length, // V29.56 : liens du sommaire (export complet seulement)
         notes:options.getSpeakerNotes?.(page)
       });
       // V29.55 : carte nationale — sources et périmètre sous la diapositive (grille 720 × 405 pt : x = 42, y = 421)

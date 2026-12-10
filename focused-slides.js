@@ -543,12 +543,14 @@
   const dark = '#123b30', green = '#22825a', muted = '#526c61', light = '#e0eee6', blue = '#6889a5';
   const rectangle = (x, y, width, height, color, radius = 0) =>
     `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${radius}" fill="${color}"/>`;
-  const text = (value, x, y, size, { color = dark, weight = 500, anchor = 'start' } = {}) =>
-    `<text x="${x}" y="${y}" font-family="Arial" font-size="${size}" font-weight="${weight}" fill="${color}" text-anchor="${anchor}">${esc(value)}</text>`;
+  const text = (value, x, y, size, { color = dark, weight = 500, anchor = 'start', family = 'Arial' } = {}) =>
+    `<text x="${x}" y="${y}" font-family="${family}" font-size="${size}" font-weight="${weight}" fill="${color}" text-anchor="${anchor}">${esc(value)}</text>`;
+  // V29.56 : titres en Helvetica Neue gras #191818 (charte CCIPC)
+  const TITLE_FONT = "'Helvetica Neue', Helvetica, Arial", TITLE_INK = '#191818';
   let measureContext;
-  function wrap(value, size, width, weight = 500) {
+  function wrap(value, size, width, weight = 500, family = 'Arial') {
     measureContext ||= document.createElement('canvas').getContext('2d');
-    measureContext.font = weight + ' ' + size + 'px Arial';
+    measureContext.font = weight + ' ' + size + 'px ' + family;
     const lines = [];
     let line = '';
     for (const word of clean(value).split(/\s+/)) {
@@ -573,7 +575,7 @@
     return lines;
   }
   function paragraph(value, x, y, size, width, opts = {}) {
-    return wrap(value, size, width, opts.weight).map((line, i) => text(line, x, y + i * size * 1.22, size, opts)).join('');
+    return wrap(value, size, width, opts.weight, opts.family).map((line, i) => text(line, x, y + i * size * 1.22, size, opts)).join('');
   }
 
   // V29.38 : couleurs des statuts de contrat — annulé / abandonné gris, version préliminaire vert terne,
@@ -710,14 +712,18 @@
     const bars = allBars.slice((page - 1) * limit, page * limit);
     const title = model.title || def.label;
     const scale = Math.max(.7, Math.min(1.35, Number(options.textScale) || 1));
-    let titleSize = Math.min(54, 43 * scale);
-    while (wrap(title, titleSize, 1280, 800).length > 2 && titleSize > 22) titleSize--;
-    const titleLines = wrap(title, titleSize, 1280, 800);
+    // V29.56 : 20 pt à l'export (35,2 px dans la zone utile) ; un titre long occupe d'abord toute la largeur libre
+    // (jusqu'au logo), puis sa taille baisse jusqu'à 17 pt avant de passer sur deux lignes.
+    const TW = 1360, tMin = 29.9 * Math.min(1, scale);
+    let titleSize = Math.min(47, 35.2 * scale);
+    while (wrap(title, titleSize, TW, 700, TITLE_FONT).length > 1 && titleSize > tMin) titleSize -= 0.5;
+    while (wrap(title, titleSize, TW, 700, TITLE_FONT).length > 2 && titleSize > 22) titleSize--;
+    const titleLines = wrap(title, titleSize, TW, 700, TITLE_FONT);
     const top = Math.max(174, 117 + titleLines.length * titleSize * 1.22);
     const bottom = hasStats ? 542 : hasReading ? 680 : 762;
     let out = '<svg class="focused-slide-svg" xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-label="' + esc(title) + '">';
-    out += rectangle(0, 0, 1600, 900, '#fff') + rectangle(53, 35, 7, 46, green, 3);
-    out += paragraph(title, 74, 71, titleSize, 1280, { weight: 800 });
+    out += rectangle(0, 0, 1600, 900, '#fff');
+    out += paragraph(title, 54, 71, titleSize, TW, { weight: 700, family: TITLE_FONT, color: TITLE_INK });
     if (options.logo) out += `<image href="${esc(options.logo)}" x="1434" y="18" width="115" height="79" preserveAspectRatio="xMidYMid meet"/>`;
     const scopeY = top - 63;
     const nLabel = options.connected ? 'Effectif exploitable : ' + integer(result.n) + ' / ' + integer(result.base) + ' ' + result.sample : 'Source d’opérations à connecter';
