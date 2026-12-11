@@ -166,6 +166,9 @@
 
   define('CertificationYears', 'Évolution annuelle des décisions de certification', certification, ['certEvolution'], 'decisions');
   define('CertificationRefs', 'Décisions de certification par référentiel', certification, ['certEvolution', 'labels'], 'decisionRefs');
+  // V29.57 : duplication demandée de la slide précédente — volume de contrats par référentiel, tous statuts par défaut,
+  // statuts comptés au choix ; tous les filtres de slide (Données + Observatoire) s'appliquent comme ailleurs.
+  define('ContractRefs', 'Volume de contrats par référentiel', certification, ['certEvolution', 'labels'], 'contractRefs');
   for (const [id, label] of LABELS) {
     define(id + 'Ambitions', label + ' · ambitions par année de création', certification, ['certEvolution'], 'labelYears', { labelKey: id, group: 'pending' });
     define(id + 'Decisions', label + ' · mentions par année de décision', certification, ['certEvolution'], 'labelYears', { labelKey: id, group: 'dated' });
@@ -253,6 +256,16 @@
     pending: 'Contrats en cours, par année de création de l’affaire.',
     dated: 'Contrats soldés, par année de décision de certification finale.',
     sold: 'Contrats soldés, avec ou sans décision datée.'
+  };
+  // V29.57 : statuts de contrat comptés par la slide « Volume de contrats par référentiel »
+  const isPrelim = c => /prelim/.test(c.status || ''), isCancelled = c => cancelledStatus(c.status) || /^abandonn/.test(c.status || '');
+  const CONTRACT_STATES = {
+    all: { label: 'Tous les statuts', keep: () => true, scope: 'Contrats uniques, tous statuts dans le périmètre filtré.' },
+    active: { label: 'Actifs (soldés et en cours)', keep: c => activeStatus(c.status), scope: 'Contrats soldés ou en cours.' },
+    solde: { label: 'Soldés', keep: c => c.status === 'solde', scope: 'Contrats soldés.' },
+    pending: { label: 'En cours', keep: c => c.status === 'en cours', scope: 'Contrats en cours.' },
+    prelim: { label: 'Préliminaires', keep: isPrelim, scope: 'Contrats préliminaires.' },
+    cancelled: { label: 'Annulés et abandonnés', keep: isCancelled, scope: 'Contrats annulés ou abandonnés.' }
   };
   const isEligible = (contract, population) => ({
     active: activeStatus(contract.status),
@@ -389,6 +402,19 @@
           scope: withUndated ? basis.sold : basis.dated, caution: [notes, result.caution].filter(Boolean).join(' ')
         });
       }
+      case 'contractRefs': {
+        // V29.57 : volume de contrats par référentiel. « Contrats comptés » : tous (défaut), actifs, soldés, en cours,
+        // préliminaires, annulés / abandonnés (statut du contrat, comme les autres slides d'activité).
+        const STATES = CONTRACT_STATES, state = STATES[model.contractStates] ? model.contractStates : 'all';
+        const pop = contracts.filter(STATES[state].keep), kept = pop.filter(c => c.referential);
+        const noRef = pop.filter(c => !c.referential);
+        const list = cs => cs.slice(0, 6).map(c => String(c.items[0]?.contractId || '?')).join(', ') + (cs.length > 6 ? '…' : '');
+        return withBars(rank(barsBy(pop, c => c.referential)), {
+          n: kept.length, base: pop.length,
+          scope: STATES[state].scope,
+          caution: [noRef.length ? `${integer(noRef.length)} contrat${noRef.length > 1 ? 's' : ''} écarté${noRef.length > 1 ? 's' : ''} : référentiel absent ou contradictoire (${list(noRef)}).` : '', exclusions].filter(Boolean).join(' ')
+        });
+      }
       case 'labelYears': {
         const eligible = contracts.filter(c => isEligible(c, def.group) && (def.group !== 'pending' || c.year));
         const key = c => def.group === 'pending' ? c.year : c.decision;
@@ -514,7 +540,7 @@
 
   const defaults = Object.fromEntries(definitions.map(def => [def.type, {
     title: def.label, dataFilter: {}, page: 1, segment: '', observation: 'operation', population: 'active',
-    showStats: true, showCurve: true, showReading: true, ...(isSize(def) ? { sizeDetails: false } : {})
+    showStats: true, showCurve: true, showReading: true, ...(isSize(def) ? { sizeDetails: false } : {}), ...(def.kind === 'contractRefs' ? { contractStates: 'all' } : {})
   }]));
 
   function controls(type, model, helpers, rows) {
@@ -537,6 +563,7 @@
       ((usesTechnical(def) && def.unit || def.kind === 'pairedGain') ? toggleField('Courbe de centiles si un seul périmètre', p('showCurve')) : '') +
       ((usesTechnical(def) || isSize(def) && model.sizeDetails) ? toggleField('Afficher les statistiques détaillées', p('showStats')) : '') +
       (def.kind === 'decisionRefs' ? toggleField('Compter les contrats soldés sans date de décision', p('includeUndated')) : '') +
+      (def.kind === 'contractRefs' ? selectField('Contrats comptés', p('contractStates'), options(Object.entries(CONTRACT_STATES).map(([k, v]) => [k, v.label]))) : '') +
       toggleField('Afficher la clé de lecture', p('showReading')) + '</div>';
   }
 
