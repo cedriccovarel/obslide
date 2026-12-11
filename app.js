@@ -2950,7 +2950,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   function dataLaunchScopeHtml(){
     const all=curScopeAll(),can=!(dataRuntime.mode==='observatoire'&&!dataRuntime.otherReceived), total=dataRuntime.connected?dataRuntime.operations.length:0;
     const toggle=dataLaunchScope?`<label class="slide-filter-scope-limit" title="${can?(all?`Sans périmètre : les ${frSmart(total)} contrats disponibles`:'Décocher pour utiliser tous les contrats disponibles sur l’Observatoire'):'Mettre à jour l’Observatoire (V6.67) pour transmettre aussi les contrats hors périmètre'}"><input type="checkbox" data-scope-limit="1"${all?'':' checked'}${can&&!dataOthersPending?'':' disabled'}> Limiter au périmètre Observatoire <small>(cette slide)</small>${dataOthersPending?' (chargement…)':''}</label>`:'';
-    if(!dataLaunchScope){ const pk=dataParkedScope(); return pk?`<div class="slide-filter-launch-scope is-off"><div><b>Périmètre Observatoire retiré</b><span title="${esc(pk.summary||'')}">${esc(pk.summary||'')} · ${frSmart(pk.operationCodes.length)} opérations</span></div><button type="button" class="slide-filter-scope-restore" data-restore-newosb-scope="1" title="Remettre le périmètre transmis par l’Observatoire">Rétablir</button></div>`:''; }
+    if(!dataLaunchScope){ const pk=dataParkedScope(); return pk?`<div class="slide-filter-launch-scope is-off"><div><b>Périmètre Observatoire retiré</b><span title="${esc(pk.summary||'')}">${esc(pk.summary||'')} · ${frSmart(pk.operationCodes.length)} opérations</span></div><button type="button" class="slide-filter-scope-restore" data-restore-newosb-scope="1" title="Remettre le périmètre transmis par l’Observatoire">Rétablir</button></div>`
+      :`<div class="slide-filter-launch-scope is-off"><div><b>Périmètre Observatoire non appliqué</b><span>${dataRuntime.connected?`Données : ${esc(dataRuntime.mode==='observatoire'?'Observatoire':'fichier importé')}`:'Aucune donnée chargée'}</span></div><button type="button" class="slide-filter-scope-restore" data-restore-newosb-scope="1" title="Redemander le périmètre et les données à l’Observatoire (son onglet doit être ouvert)">Récupérer</button></div>`; }
     return dataLaunchScope?toggle+`<div class="slide-filter-launch-scope${all?' is-off':''}"><div><b>Périmètre Observatoire${all?' (non appliqué)':''}</b><span title="${esc(dataLaunchScope.summary||'')}">${esc(dataLaunchScope.summary||`${dataLaunchScope.operationCodes?.length||0} opérations transmises`)} · ${frSmart(dataLaunchScope.operationCodes?.length||0)} opérations</span></div><button type="button" data-clear-newosb-scope="1" title="Retirer le périmètre transmis par l’Observatoire" aria-label="Retirer le périmètre transmis par l’Observatoire">×</button></div>`:'';
   }
   function dataRenderSlideFilterBar(){
@@ -8501,6 +8502,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     try{
       const token=new URLSearchParams(location.search).get('newosbScope');
       if(!token)return null;
+      try{ if(sessionStorage.getItem('newosb-generator-launch-scope-parked-v1')) return null; }catch{} // V29.59 : périmètre retiré par « × » : reste retiré au rechargement
       const stored=JSON.parse(localStorage.getItem(DATA_GENERATOR_SCOPE_STORAGE_KEY)||'null');
       if(!stored||stored.token!==token||!Array.isArray(stored.operationCodes))return null;
       if(stored.createdAt && Date.now()-Number(stored.createdAt)>24*60*60*1000)return null;
@@ -8534,7 +8536,12 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     if(dataRuntime?.mode==='observatoire'&&dataRuntime.filtered?.length) return {summary:'Opérations transmises par l’Observatoire',operationCodes:dataRuntime.filtered.map(o=>String(o.code||'')).filter(Boolean)};
     return null; }
   function dataRestoreLaunchScope(){
-    const p=dataParkedScope(); if(!p){ toast('Aucun périmètre Observatoire à rétablir : relancez Obslide depuis le bouton « Générateur de rapports » de l’Observatoire.'); return; }
+    const p=dataParkedScope();
+    if(!p){ // V29.59 : rien de mis de côté → redemander les données à l'Observatoire (onglet ouvert), jeton repris si besoin
+      let opener=null; try{opener=window.opener;}catch{}
+      let tok=dataObservatoireHandoffToken(); if(!tok){ try{ tok=JSON.parse(localStorage.getItem(DATA_GENERATOR_SCOPE_STORAGE_KEY)||'null')?.token||''; }catch{} if(tok){ try{const u=new URL(location.href);u.searchParams.set('newosbScope',tok);history.replaceState(null,'',u.pathname+u.search+u.hash);}catch{} } }
+      if(opener&&!opener.closed&&tok&&dataRequestObservatoireData()){ toast('Périmètre demandé à l’Observatoire…'); return; }
+      toast('L’Observatoire n’est plus relié à cet onglet : rouvrez Obslide depuis le bouton « Générateur de rapports » de l’Observatoire.'); return; }
     dataLaunchScope={...p}; dataLaunchScope._codeSet=new Set(p.operationCodes.map(v=>dataNorm(v)).filter(Boolean));
     try{ sessionStorage.removeItem(DATA_PARKED_SCOPE_KEY); }catch{}
     if(dataRuntime?.connected)dataSyncViews();else dataRenderSlideFilterToolbar();
@@ -8543,8 +8550,8 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   function dataClearLaunchScope(){
     try{ if(dataLaunchScope?.operationCodes?.length){ const {_codeSet,...keep}=dataLaunchScope; sessionStorage.setItem(DATA_PARKED_SCOPE_KEY,JSON.stringify(keep)); } }catch{}
     dataLaunchScope=null;
-    try{localStorage.removeItem(DATA_GENERATOR_SCOPE_STORAGE_KEY);}catch{}
-    try{const u=new URL(location.href);u.searchParams.delete('newosbScope');history.replaceState(null,'',u.pathname+u.search+u.hash);}catch{}
+    // V29.59 : jeton (adresse) et périmètre enregistré CONSERVÉS — avant, leur effacement coupait le lien avec l'Observatoire
+    // (impossible de lui redemander ses données depuis cet onglet).
     if(dataRuntime?.connected)dataSyncViews();else dataRenderSlideFilterToolbar();
     try{dataRenderSlideFilterToolbar();renderSlide();}catch{}
   }

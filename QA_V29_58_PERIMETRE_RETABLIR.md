@@ -15,3 +15,17 @@
 - « × » → « Périmètre Observatoire retiré · 3 opérations · Rétablir ».
 - « Rétablir » → périmètre de retour.
 - « × » puis rechargement → toujours « retiré », « Rétablir » disponible. Aucune erreur.
+
+# V29.59 — « Rétablir » absent : lien avec l'Observatoire perdu
+
+## Cause
+- « × » effaçait aussi le **jeton de liaison** dans l'adresse (`?newosbScope=`) : l'onglet ne pouvait plus redemander ses données à l'Observatoire. En V29.58, rien n'étant « mis de côté » pour un périmètre effacé avant la mise à jour, le bloc disparaissait : pas de bouton.
+
+## Correction
+- « × » ne touche plus au jeton ni au périmètre enregistré ; le retrait est gardé pour l'onglet (reste retiré au rechargement).
+- Le bloc est **toujours affiché** : « Périmètre Observatoire retiré · Rétablir » s'il a été mis de côté, sinon « Périmètre Observatoire non appliqué · Récupérer ».
+- « Récupérer » : jeton repris (adresse, sinon dernier envoi enregistré < 24 h) et données redemandées à l'Observatoire si son onglet est ouvert ; sinon message (rouvrir depuis « Générateur de rapports »).
+
+## Recette (Chrome sans interface, faux Observatoire qui ouvre Obslide et répond, 2 opérations fictives)
+1. Ouverture depuis l'Observatoire → périmètre 2 opérations. 2. « × » → retiré · Rétablir (jeton conservé). 3. Rétablir → périmètre.
+4. Situation ancienne (jeton perdu, rien de mis de côté) → « non appliqué · Récupérer ». 5. Récupérer → jeton repris, Observatoire interrogé, périmètre 2 opérations. Aucune erreur.
