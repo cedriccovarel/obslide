@@ -647,7 +647,9 @@ const MAP_GEOJSON_URLS = [
   const sizeBookCache = new WeakMap();
   const SIZE_CENTILES = ['Min','P1','P5','P10','P20','P25','P30','P40','P50','P60','P70','P75','P80','P90','P95','P99','Max'];
   function sizeBookFrom(ops) {
-    const surfaceOf = o => { for (const r of (o.rawRows?.length ? o.rawRows : [o.raw])) for (const k of Object.keys(r || {})) if (dataNorm(k) === 'total surface' && String(r[k] ?? '').trim()) return dataNumber(r[k]); return 0; };
+    // V29.62 : mêmes colonnes de surface que l'Observatoire (V6.45), dans le même ordre de priorité ; avant : « Total surface » seule.
+    const SURF = ['total surface', 'surface totale', 'total surfaces', 'surface batiment (shab / sref / su / surt / srt)'].map(dataNorm);
+    const surfaceOf = o => { const rows = o.rawRows?.length ? o.rawRows : [o.raw]; for (const want of SURF) for (const r of rows) for (const k of Object.keys(r || {})) if (dataNorm(k) === want && String(r[k] ?? '').trim()) { const v = dataNumber(r[k]); if (v > 0) return v; } return 0; };
     const recs = ops.map(o => ({ ref: String(o.referential || '').trim() || 'Non précisé', lg: dataNumber(o.dwellings), bt: dataNumber(o.buildings), sf: surfaceOf(o) }));
     const order = ['BEE Logement Neuf', 'BEE Logement Rénovation', 'BEE Tertiaire Neuf', 'BEE Tertiaire Rénovation', 'BEE Tertiaire Exploitation'];
     const refs = [...new Set(recs.map(r => r.ref))].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || a.localeCompare(b, 'fr'));
@@ -666,7 +668,7 @@ const MAP_GEOJSON_URLS = [
       'Taille par référentiel': size,
       'Centiles logements': centiles('lg', [...byRef(isLog), ['Logement', isLog]]),
       'Centiles bâtiments': centiles('bt', [...refs.map(ref => [ref, r => r.ref === ref]), ['Global', () => true]]),
-      'Centiles surfaces': centiles('sf', [...byRef(isTer), ['Tertiaire', isTer]]) }, stats: { operations: recs.length } };
+      'Centiles surfaces': centiles('sf', [...byRef(isTer), ['Tertiaire', isTer]]) }, stats: { kind: 'size', operations: recs.length, dwellings: vals(recs, 'lg').length, buildings: vals(recs, 'bt').length, surfaces: vals(recs, 'sf').length } };
   }
   function activeBilanSlide() {
     const type = tabType(activeTab);
@@ -3033,7 +3035,7 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
     const derivedBook = activeBilanSlide() ? bilanBookFor(tabType(activeTab)) : null;
     const connectedFilterBar = activeBilanSlide() && !derivedBook?.derived
       ? '<div class="slide-filter-scope"><strong>Source de la slide : bilan Excel</strong> · Périmètre du classeur importé</div>'
-      : (dataRenderSlideFilterBar() || '') + (derivedBook?.derived ? `<div class="slide-filter-scope"><strong>Source de la slide : données chargées</strong> · calcul Obslide sur le périmètre filtré : ${frSmart(derivedBook.stats.contracts)} contrats, dont ${frSmart(derivedBook.stats.dated)} soldés avec décision datée et ${frSmart(derivedBook.stats.active)} soldés ou en cours${derivedBook.stats.noNumber?` · ${frSmart(derivedBook.stats.noNumber)} lignes sans numéro de contrat exclues`:''}</div>` : '');
+      : (dataRenderSlideFilterBar() || '') + (derivedBook?.derived ? `<div class="slide-filter-scope"><strong>Source de la slide : données chargées</strong> · calcul Obslide sur le périmètre filtré : ${derivedBook.stats.kind==='size'?`${frSmart(derivedBook.stats.operations)} opérations, dont ${frSmart(derivedBook.stats.dwellings)} avec logements, ${frSmart(derivedBook.stats.buildings)} avec bâtiments et ${frSmart(derivedBook.stats.surfaces)} avec surface</div>`:`${frSmart(derivedBook.stats.contracts)} contrats${derivedBook.stats.dated!=null?`, dont ${frSmart(derivedBook.stats.dated)} soldés avec décision datée et ${frSmart(derivedBook.stats.active)} soldés ou en cours`:''}${derivedBook.stats.noNumber?` · ${frSmart(derivedBook.stats.noNumber)} lignes sans numéro de contrat exclues`:''}</div>`}` : '');
     // V29.27 : bandeau « données de cette slide » sous la barre de filtres (slides calculées depuis les opérations)
     const t=tabType(activeTab),m=state[t];
     const strip=!activeBilanSlide()&&dataRuntime.connected&&m&&!isBlankTab(activeTab)&&DATA_CONNECTED_TYPES.includes(t)?(()=>{const per=dataPerimeter(m);return dataSlideScopeStrip(t,m,per,dataCoverage(t,m,per));})():'';

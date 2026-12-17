@@ -1,0 +1,4 @@
+# V29.62
+
+1. **Slides Exigences : filtres dans la barre du haut** (Type, Année de / à, Référentiel, Mention, MOA, Statut, Validées, ↺ Réinitialiser, nombre de dossiers retenus), synchronisés avec le panneau de gauche. Banc : base fictive collée, 40 → 20 (année ≥ 2024) → 10 (référentiel) → 40 (réinit) ; menu à cases resté ouvert après choix.
+2. **Taille des opérations reliée à l'Observatoire** : bandeau « Source de la slide » et aide affichaient des compteurs de contrats que ce calcul ne produit pas (0 / undefined) → « N opérations, dont x avec logements, y avec bâtiments, z avec surface ». Surfaces lues avec les mêmes colonnes que l'Observatoire (Total surface, Surface totale, Total surfaces, Surface bâtiment (SHAB / SREF / SU / SURT / SRT)) au lieu de « Total surface » seule. Taux d'abandon : « dont … soldés » n'est plus affiché quand il n'existe pas.

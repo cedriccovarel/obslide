@@ -674,11 +674,30 @@
       <p class="help">Aucune case cochée = tous. Le périmètre retenu est rappelé en bas de la slide.</p>
     </div>`;
   }
+  // V29.62 : filtres de la slide aussi dans la barre du haut (mêmes réglages que le panneau de gauche, synchronisés).
+  let openMulti = '';
   function toolbar(m) {
     const scope = window.OBSLIDE_LAUNCH_SCOPE, src = source();
     const chip = src?.fromObservatoire ? `<div class="slide-filter-launch-scope"><div><b>Exigences de l’Observatoire</b><span title="${esc(src.observatoireSummary || '')}">${esc(src.observatoireSummary || 'Toutes les exigences')} · ${plural(src.evals.length, 'dossier', 'dossiers')}</span></div></div>` : scope?.active?.() ? `<div class="slide-filter-launch-scope"><div><b>Périmètre Observatoire</b><span>${esc(src && !src.evals.some(e => e[8]) ? 'non appliqué : réimporte l’export RAPPORT (colonne « Évaluation: Opération: Code interne »)' : `${scope.summary()} · ${scope.count()} opérations`)}</span></div><button type="button" data-clear-newosb-scope="1" title="Retirer le périmètre transmis par l’Observatoire" aria-label="Retirer le périmètre transmis par l’Observatoire">×</button></div>` : '';
-    return `<div class="nx-filterbar">${chip}<label class="nx-filter">Vue <select data-req-field="view">${VIEWS.map(v => `<option value="${v[0]}" ${m.view === v[0] ? 'selected' : ''}>${esc(v[1])}</option>`).join('')}</select></label>
-      <label class="nx-filter">Exigences <select data-req-field="topN">${[5, 8, 10, 12, 15].map(n => `<option value="${n}" ${Number(m.topN) === n ? 'selected' : ''}>Top ${n}</option>`).join('')}</select></label></div>`;
+    const view = `<label class="nx-filter">Vue <select data-req-field="view">${VIEWS.map(v => `<option value="${v[0]}" ${m.view === v[0] ? 'selected' : ''}>${esc(v[1])}</option>`).join('')}</select></label>
+      <label class="nx-filter">Exigences <select data-req-field="topN">${[5, 8, 10, 12, 15].map(n => `<option value="${n}" ${Number(m.topN) === n ? 'selected' : ''}>Top ${n}</option>`).join('')}</select></label>`;
+    if (!src) return `<div class="nx-filterbar">${chip}${view}</div>`;
+    const o = options(src), f = Object.assign({}, defaults.filters, m.filters || {}), c = compute(m, src);
+    const sel = (label, name, value, opts) => `<label class="nx-filter req-top-filter${String(value ?? '') !== '' && value !== 'all' ? ' is-active' : ''}">${label} <select data-req-field="${name}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value ?? '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+    const multi = (label, key, values) => { const chosen = f[key] || []; const txt = !chosen.length ? 'Tous' : chosen.length === 1 ? chosen[0] : `${chosen.length} choisis`;
+      return `<details class="req-top-multi${chosen.length ? ' is-active' : ''}" data-req-multi="${key}" ${openMulti === key ? 'open' : ''}><summary>${label} · ${esc(txt)}</summary><div class="req-top-pop">${values.map(v => `<label><input type="checkbox" data-req-check="${key}" value="${esc(v)}" ${chosen.includes(v) ? 'checked' : ''}> ${esc(v)}</label>`).join('') || '<em>—</em>'}</div></details>`; };
+    const active = f.nature !== 'all' || f.yearFrom || f.yearTo || f.mention || f.moa || f.referentials?.length || f.statuses?.length || f.validatedOnly;
+    return `<div class="nx-filterbar req-topbar">${chip}${view}
+      <span class="req-top-count" title="Dossiers retenus par les filtres de cette slide"><b>${c ? c.dossiers.toLocaleString('fr-FR') : 0}</b> dossiers</span>
+      ${sel('Type', 'filter.nature', f.nature, [['all', 'Neuf et réno'], ['N', 'Neuf'], ['R', 'Rénovation']])}
+      ${sel('Année de', 'filter.yearFrom', f.yearFrom, [['', 'Début'], ...o.years.map(y => [y, y])])}
+      ${sel('à', 'filter.yearTo', f.yearTo, [['', 'Fin'], ...o.years.map(y => [y, y])])}
+      ${multi('Référentiel', 'referentials', o.referentials)}
+      ${sel('Mention', 'filter.mention', f.mention, [['', 'Toutes'], ...o.mentions.map(x => [x, x])])}
+      ${sel('MOA', 'filter.moa', f.moa, [['', 'Tous'], ...o.moas.map(x => [x, x])])}
+      ${multi('Statut', 'statuses', o.statuses)}
+      <label class="nx-filter req-top-filter${f.validatedOnly ? ' is-active' : ''}"><input type="checkbox" data-req-field="filter.validatedOnly" ${f.validatedOnly ? 'checked' : ''}> Validées</label>
+      ${active ? '<button type="button" class="slide-filter-reset" data-req-reset="1" title="Réinitialiser les filtres de cette slide">↺ Réinitialiser</button>' : ''}</div>`;
   }
 
   /* ------------------------------------------------------------------ événements */
@@ -716,12 +735,12 @@
       const m = bridge.getModel(), key = t.dataset.reqCheck;
       m.filters = Object.assign({}, defaults.filters, m.filters || {});
       const cur = new Set(m.filters[key] || []); t.checked ? cur.add(t.value) : cur.delete(t.value);
-      m.filters[key] = [...cur]; bridge.refresh(false); return;
+      m.filters[key] = [...cur]; bridge.refresh(true); return;
     }
     if (t.matches('[data-req-field]')) {
       const m = bridge.getModel(), name = t.dataset.reqField;
       setField(m, name, t.type === 'checkbox' ? t.checked : t.value);
-      bridge.refresh(name === 'view' || name === 'topN');   // la vue change les réglages affichés
+      bridge.refresh(name === 'view' || name === 'topN' || name.startsWith('filter.'));   // vue / filtres : panneau et barre du haut resynchronisés
     }
   });
   document.addEventListener('input', e => {
@@ -732,11 +751,14 @@
   document.addEventListener('click', e => {
     if (!bridge?.isActive()) return;
     if (e.target.closest('[data-req-dropzone]')) { document.getElementById('reqFileInput')?.click(); return; }
+    if (e.target.closest('[data-req-reset]')) { const m = bridge.getModel(); m.filters = Object.assign({}, defaults.filters); openMulti = ''; bridge.refresh(true); return; }
     if (e.target.closest('[data-req-oblig]')) { document.getElementById('reqObligInput')?.click(); return; }
     if (e.target.closest('[data-req-oblig-clear]')) { setObligations(null); bridge.refresh(true); return; }
     if (e.target.closest('[data-req-apply]')) { importText(document.getElementById('obsReqPaste')?.value || '', 'Tableau collé'); return; }
     if (e.target.closest('[data-req-clear]')) { if (confirm('Retirer la base Exigences de toutes les slides Exigences ?')) { bridge.setSource(null); bridge.refresh(true); } }
   });
+  document.addEventListener('toggle', e => { const d = e.target; if (d?.matches?.('details[data-req-multi]')) { if (d.open) openMulti = d.dataset.reqMulti; else if (openMulti === d.dataset.reqMulti) openMulti = ''; } }, true);
+  document.addEventListener('click', e => { if (openMulti && !e.target.closest?.('details[data-req-multi]')) { const d = document.querySelector(`details[data-req-multi="${openMulti}"]`); openMulti = ''; if (d) d.open = false; } });
   document.addEventListener('keydown', e => {
     if (!bridge?.isActive() || !e.target.closest?.('[data-req-dropzone]')) return;
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); document.getElementById('reqFileInput')?.click(); }

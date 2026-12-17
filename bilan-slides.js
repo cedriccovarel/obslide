@@ -253,7 +253,8 @@
     if (type === 'certEvolution') content += select('Source des chiffres', 'source', [['data', 'Données chargées (Observatoire ou Excel des contrats)'], ['bilan', 'Bilan Excel importé']]);
     if (type === 'abandonRate') content += select('Source des chiffres', 'source', [['', 'Automatique (données chargées si connectées, sinon bilan Excel)'], ['data', 'Données chargées : statut des contrats (annulés + abandonnés)'], ['bilan', 'Bilan Excel importé']]);
     if (type === 'opSize') content += select('Source des chiffres', 'source', [['', 'Automatique (Observatoire si connecté, sinon bilan Excel)'], ['data', 'Observatoire (pont) ou Excel des contrats'], ['bilan', 'Bilan Excel importé']]);
-    content += book?.derived ? `<p class="help">Calcul Obslide sur le périmètre de la slide : ${esc(String(book.stats.contracts))} contrats, dont ${esc(String(book.stats.dated))} soldés avec décision datée et ${esc(String(book.stats.active))} soldés ou en cours.</p>`
+    content += book?.derived && book.stats?.kind === 'size' ? `<p class="help">Calcul Obslide sur le périmètre de la slide (données chargées) : ${esc(String(book.stats.operations))} opérations, dont ${esc(String(book.stats.dwellings))} avec logements, ${esc(String(book.stats.buildings))} avec bâtiments et ${esc(String(book.stats.surfaces))} avec surface.</p>`
+      : book?.derived ? `<p class="help">Calcul Obslide sur le périmètre de la slide : ${esc(String(book.stats.contracts))} contrats${book.stats.dated != null ? `, dont ${esc(String(book.stats.dated))} soldés avec décision datée et ${esc(String(book.stats.active))} soldés ou en cours` : ''}.</p>`
       : book ? `<p class="help">Classeur : ${esc(book.name)}</p>` : '<p class="help">Utilise « Importer le bilan Excel » pour charger les données.</p>';
     const page = () => field('Page du tableau', p('page'), 'number', { min: 1, step: 1 });
     if (type === 'bilanSummary') {

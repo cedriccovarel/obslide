@@ -2402,3 +2402,14 @@ body.espace-toolbar .preview-toolbar{display:none}
 body.espace-toolbar .preview-area{padding:8px}
 body.espace-toolbar .slide-viewport{padding:10px}
 .preview-toolbar{padding-right:96px}
+
+/* V29.62 — filtres Exigences dans la barre du haut */
+.req-topbar{gap:9px}
+.req-topbar .nx-filter{font-size:11px}.req-topbar .nx-filter select{min-height:30px;padding:4px 24px 4px 8px;max-width:190px}
+.req-top-filter.is-active select,.req-top-multi.is-active>summary{background:#e7f3ed;border-color:#8fbca7}
+.req-top-count{font-size:11px;color:#305b42;padding:0 4px}.req-top-count b{font-size:14px;color:#06402B}
+.req-top-multi{position:relative;font-size:11px;font-weight:700;color:#305b42}
+.req-top-multi>summary{list-style:none;cursor:pointer;min-height:30px;display:flex;align-items:center;padding:0 10px;border:1px solid #bed0c3;border-radius:8px;background:#fff;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.req-top-multi>summary::-webkit-details-marker{display:none}.req-top-multi>summary::after{content:' ⌄';color:#6b8279}
+.req-top-pop{position:absolute;top:calc(100% + 4px);left:0;z-index:60;min-width:240px;max-height:320px;overflow:auto;background:#fff;border:1px solid #d4e0dd;border-radius:10px;box-shadow:0 10px 26px rgba(7,58,42,.16);padding:8px 10px;display:grid;gap:5px}
+.req-top-pop label{display:flex;gap:7px;align-items:center;font-weight:600;white-space:nowrap}
