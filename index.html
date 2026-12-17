@@ -7,7 +7,7 @@
   <title>OBSLIDE V29.49.0 · Générateur de slides</title>
   <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon.png" />
   <link rel="apple-touch-icon" href="assets/favicon.png" />
-  <link rel="stylesheet" href="style.css?v=29.60.0" />
+  <link rel="stylesheet" href="style.css?v=29.61.0" />
   <link rel="stylesheet" href="nexity-map.css?v=29.7.18" />
 </head>
 <body class="auth-locked">
@@ -119,6 +119,20 @@
     </aside>
 
     <section class="preview-area">
+      <div class="space-menu" id="spaceMenu">
+        <button type="button" class="space-btn" id="spaceBtn" aria-expanded="false" aria-controls="spacePanel" title="Réduire les barres pour agrandir la slide">⤢ Espace</button>
+        <div class="space-panel" id="spacePanel" hidden>
+          <p class="space-title">Agrandir la zone de la slide</p>
+          <label><input type="checkbox" data-space="header"> En-tête réduit</label>
+          <label><input type="checkbox" data-space="tabs"> Onglets compacts</label>
+          <label><input type="checkbox" data-space="filters"> Masquer les filtres de la slide</label>
+          <label><input type="checkbox" data-space="panel"> Masquer les paramètres</label>
+          <label><input type="checkbox" data-space="toolbar"> Masquer la barre d’aperçu</label>
+          <div class="space-actions"><button type="button" class="btn btn-secondary" data-space-all="1">Tout réduire</button><button type="button" class="btn btn-secondary" data-space-all="0">Tout rétablir</button></div>
+          <p class="space-help">Raccourci : Alt + E réduit ou rétablit tout.</p>
+        </div>
+      </div>
+      <button type="button" class="space-panel-handle" id="spacePanelHandle" title="Afficher les paramètres">Paramètres ›</button>
       <div class="preview-toolbar">
         <div>
           <strong>Aperçu 16:9</strong>
@@ -223,12 +237,12 @@
   <script src="assets/pptxgen.bundle.js?v=29.7.29"></script>
   <script>/* V29.28.3 : core-js (pptxgen) remplace String.prototype.trim par une version lente ; la version native est rétablie */ if(window.__obsNativeTrim&&String.prototype.trim!==window.__obsNativeTrim)String.prototype.trim=window.__obsNativeTrim;</script>
   <script src="obslide-pptx.js?v=1.2.0"></script>
-  <script src="google-slides-export.js?v=29.60.0"></script>
+  <script src="google-slides-export.js?v=29.61.0"></script>
   <script src="analytics-slides.js?v=29.45.0"></script>
   <script src="market-trends.js?v=29.53.0"></script>
   <script src="bilan-slides.js?v=29.45.0"></script>
   <script src="bilan-editor.js?v=29.22.0"></script>
-  <script src="focused-slides.js?v=29.60.0"></script>
-  <script src="app.js?v=29.60.0"></script>
+  <script src="focused-slides.js?v=29.61.0"></script>
+  <script src="app.js?v=29.61.0"></script>
 </body>
 </html>

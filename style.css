@@ -2367,3 +2367,38 @@ details.slide-scope-strip[open]>summary{margin-bottom:4px}
 .slide .mapn-subtitle{color:#167C53}
 .global-slide-branding-badge{top:2px}
 .chart-table-slide h1{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;font-weight:700;font-size:35.2px;color:#191818}
+
+/* V29.61 — « Espace » : barres réductibles pour agrandir la slide */
+.preview-area{position:relative}
+.space-menu{position:absolute;top:8px;right:10px;z-index:40}
+.space-btn{border:1px solid #cfdcd8;background:#fff;color:#073a2a;border-radius:999px;padding:5px 12px;font:inherit;font-size:12px;font-weight:800;box-shadow:0 2px 8px rgba(7,58,42,.08)}
+.space-btn.on{background:#073a2a;color:#fff;border-color:#073a2a}
+.space-panel{position:absolute;right:0;top:calc(100% + 6px);width:290px;background:#fff;border:1px solid #d4e0dd;border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(7,58,42,.16);display:grid;gap:7px;font-size:13px}
+.space-panel[hidden]{display:none}
+.space-panel label{display:flex;gap:8px;align-items:center;cursor:pointer}
+.space-title{margin:0 0 2px;font-weight:800;color:#073a2a}
+.space-actions{display:flex;gap:6px;margin-top:4px}.space-actions .btn{padding:6px 10px;font-size:12px}
+.space-help{margin:2px 0 0;color:var(--muted);font-size:11px}
+.space-panel-handle{display:none}
+body.presentation-mode .space-menu,body.presentation-mode .space-panel-handle{display:none!important}
+/* En-tête réduit : une seule ligne, titre masqué */
+body.espace-header .app-header{padding:5px 16px;gap:10px}
+body.espace-header .app-header>div:first-child{display:none}
+body.espace-header .header-actions{flex-wrap:nowrap;overflow-x:auto;gap:6px;width:100%;justify-content:flex-start}
+body.espace-header .header-actions .btn{padding:5px 10px;font-size:11px;white-space:nowrap}
+/* Onglets compacts */
+body.espace-tabs .tabs{min-height:0;padding:4px 12px;gap:4px;flex-wrap:nowrap}
+body.espace-tabs .tab{padding:3px 22px 3px 9px;font-size:11px;max-width:170px}
+body.espace-tabs .tab .tab-label{display:inline-block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
+body.espace-tabs .tab .tab-dup{display:none}
+/* Filtres de la slide masqués */
+body.espace-filters .global-filter-strip{display:none!important}
+/* Paramètres masqués : poignée à gauche pour les rouvrir */
+body.espace-panel .workspace{grid-template-columns:1fr!important}
+body.espace-panel .control-panel{display:none!important}
+body.espace-panel .space-panel-handle{display:block;position:absolute;left:0;top:50%;transform:translateY(-50%);writing-mode:vertical-rl;rotate:180deg;z-index:30;border:1px solid #cfdcd8;border-left:0;border-radius:0 10px 10px 0;background:#fff;color:#073a2a;font:inherit;font-size:11px;font-weight:800;padding:12px 4px;cursor:pointer}
+/* Barre d'aperçu masquée, marges réduites */
+body.espace-toolbar .preview-toolbar{display:none}
+body.espace-toolbar .preview-area{padding:8px}
+body.espace-toolbar .slide-viewport{padding:10px}
+.preview-toolbar{padding-right:96px}

@@ -6762,6 +6762,25 @@ Exemple 2	9">${esc(model.importPaste || '')}</textarea></div>
   let previewFitTimer = null;
   zoomRange.addEventListener('input', () => { previewAutoFit = false; setZoom(num(zoomRange.value)); });
   fitPreviewBtn?.addEventListener('click', () => { previewAutoFit = true; fitPreviewSlide(); });
+  // V29.61 : « Espace » — réduire en-tête, onglets, filtres, paramètres et barre d'aperçu (mémorisé dans ce navigateur).
+  const SPACE_KEYS = ['header', 'tabs', 'filters', 'panel', 'toolbar'], SPACE_STORE = 'obslide.espace.v1';
+  let spaceState = {}; try { spaceState = JSON.parse(localStorage.getItem(SPACE_STORE) || '{}') || {}; } catch { spaceState = {}; }
+  function applySpace(save = true) {
+    SPACE_KEYS.forEach(k => document.body.classList.toggle(`espace-${k}`, !!spaceState[k]));
+    document.querySelectorAll('[data-space]').forEach(b => { b.checked = !!spaceState[b.dataset.space]; });
+    const any = SPACE_KEYS.some(k => spaceState[k]); document.getElementById('spaceBtn')?.classList.toggle('on', any);
+    if (save) { try { localStorage.setItem(SPACE_STORE, JSON.stringify(spaceState)); } catch {} }
+    previewAutoFit = true; setTimeout(() => requestAnimationFrame(fitPreviewSlide), 30);
+  }
+  const spaceBtn = document.getElementById('spaceBtn'), spacePanel = document.getElementById('spacePanel');
+  spaceBtn?.addEventListener('click', e => { e.stopPropagation(); spacePanel.hidden = !spacePanel.hidden; spaceBtn.setAttribute('aria-expanded', String(!spacePanel.hidden)); });
+  spacePanel?.addEventListener('click', e => e.stopPropagation());
+  spacePanel?.addEventListener('change', e => { const k = e.target.dataset?.space; if (k) { spaceState[k] = e.target.checked; applySpace(); } });
+  spacePanel?.querySelectorAll('[data-space-all]').forEach(b => b.addEventListener('click', () => { const on = b.dataset.spaceAll === '1'; SPACE_KEYS.forEach(k => { spaceState[k] = on; }); applySpace(); }));
+  document.addEventListener('click', () => { if (spacePanel && !spacePanel.hidden) { spacePanel.hidden = true; spaceBtn.setAttribute('aria-expanded', 'false'); } });
+  document.getElementById('spacePanelHandle')?.addEventListener('click', () => { spaceState.panel = false; applySpace(); });
+  document.addEventListener('keydown', e => { if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'KeyE') && !document.body.classList.contains('presentation-mode')) { e.preventDefault(); const on = !SPACE_KEYS.every(k => spaceState[k]); SPACE_KEYS.forEach(k => { spaceState[k] = on; }); applySpace(); } });
+  applySpace(false);
   globalTextScaleRange?.addEventListener('input', () => {
     state.presentation.globalTextScale = Math.max(.7, Math.min(1.6, num(globalTextScaleRange.value) / 100));
     saveState(); renderSlide();
