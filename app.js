@@ -1069,6 +1069,36 @@ const MAP_GEOJSON_URLS = [
     renderControls();
     renderSlide();
   }
+  // V29.60 : « Vider » — retire toutes les slides en une fois (la Table des graphiques, obligatoire, reste) ; « Rétablir » pendant 30 s.
+  let clearUndo = null;
+  function setClearBtn(undo) {
+    const b = document.getElementById('clearSlidesBtn'); if (!b) return;
+    b.textContent = undo ? '↶ Rétablir' : 'Vider';
+    b.title = undo ? 'Remettre les slides retirées par « Vider »' : 'Retirer toutes les slides de la présentation (la Table des graphiques reste)';
+  }
+  function clearTabs() {
+    if (clearUndo) { // Rétablir
+      saveTabData(activeTab);
+      state.presentation = clearUndo.presentation; activeTab = clearUndo.activeTab; clearUndo = null; clearTimeout(setClearBtn._t); setClearBtn(false);
+      ctEnsureOrder(); if (!(state.presentation.order || []).includes(activeTab)) activeTab = state.presentation.order[0];
+      loadTabData(activeTab); saveState(); renderTabsNav(); renderControls(); renderSlide(); toast('Slides rétablies.'); return;
+    }
+    const order = state.presentation.order || [], gone = order.filter(id => !isChartTable(id));
+    if (!gone.length) { toast('Aucune slide à retirer.'); return; }
+    if (!confirm(`Retirer les ${gone.length} slides de la présentation ?\n\nLa Table des graphiques (obligatoire) est conservée. Vous pourrez « Rétablir » pendant 30 secondes, puis ajouter de nouvelles slides avec « ＋ Ajouter des slides ».`)) return;
+    saveTabData(activeTab);
+    clearUndo = { presentation: clone(state.presentation), activeTab };
+    const P = state.presentation;
+    gone.forEach(id => {
+      if (isBlankTab(id)) delete P.blanks[id];
+      ['instances', 'instanceData', 'tabNames', 'speakerNotes', 'textScaleByTab', 'hiddenInsets'].forEach(k => { if (P[k]?.[id] !== undefined) delete P[k][id]; });
+    });
+    order.splice(0, order.length, ...order.filter(isChartTable));
+    ctEnsureOrder(); activeTab = order[0];
+    loadTabData(activeTab); saveState(); renderTabsNav(); renderControls(); renderSlide();
+    setClearBtn(true); clearTimeout(setClearBtn._t); setClearBtn._t = setTimeout(() => { clearUndo = null; setClearBtn(false); }, 30000);
+    toast(`${gone.length} slides retirées.`);
+  }
   // V29.32 : duplication d'une slide, insérée juste après l'originale (réglages, textes, filtres et nom de l'onglet copiés)
   function duplicateTab(tabId) {
     if (isChartTable(tabId)) return;
@@ -1222,7 +1252,9 @@ const MAP_GEOJSON_URLS = [
     }
     const toggle = (key, on) => { on ? selected.add(key) : selected.delete(key); results.querySelectorAll(`input[type=checkbox][value="${CSS.escape(key)}"]`).forEach(b => { b.checked = on; }); const p = preview.querySelector('[data-catalog-pick]'); if (p && p.dataset.catalogPick === key) p.checked = on; updateCount(); };
     dialog.addEventListener('close', () => { if (catalogSlideDirty) { catalogSlideDirty = false; try { renderSlide(); } catch (err) { console.error(err); } } });
+    document.getElementById('clearSlidesBtn')?.addEventListener('click', clearTabs);
     document.getElementById('slideCatalogBtn').addEventListener('click', () => {
+      if (clearUndo) { clearUndo = null; clearTimeout(setClearBtn._t); setClearBtn(false); } // ajout de slides après « Vider » : plus de retour arrière
       selected.clear(); search.value = ''; current = '';
       preview.innerHTML = '<p class="catalog-preview-empty">Survolez ou cliquez une slide pour la prévisualiser. Cochez-en plusieurs, puis « Ajouter ».</p>';
       render(); dialog.showModal(); search.focus();
